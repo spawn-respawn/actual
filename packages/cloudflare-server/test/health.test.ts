@@ -9,6 +9,7 @@ describe('/health', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ status: 'ok' });
+    expect(response.headers.get('X-Actual-Cloudflare')).toBe('true');
     expect(response.headers.get('Cross-Origin-Opener-Policy')).toBe(
       'same-origin',
     );

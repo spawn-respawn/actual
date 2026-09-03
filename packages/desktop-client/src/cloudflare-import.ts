@@ -9,11 +9,7 @@ const TOKEN_STORAGE_KEY = 'actual-cloudflare-token';
 export async function importCurrentBudgetToCloudflare(
   promptForToken: (message: string) => string | null,
 ): Promise<boolean> {
-  const health = await fetch('/health', { cache: 'no-store' });
-  if (
-    !health.ok ||
-    !health.headers.get('content-type')?.includes('application/json')
-  ) {
+  if (!(await isCloudflareWorker())) {
     return false;
   }
 
@@ -93,6 +89,10 @@ export async function importCurrentBudgetToCloudflare(
   }
 
   return true;
+}
+
+export function isCloudflareHealthResponse(response: Response): boolean {
+  return response.ok && response.headers.get('X-Actual-Cloudflare') === 'true';
 }
 
 export async function syncMutation(
@@ -177,9 +177,7 @@ async function isCloudflareWorker(): Promise<boolean> {
     return cloudflareWorker;
   }
   const response = await fetch('/health', { cache: 'no-store' });
-  cloudflareWorker =
-    response.ok &&
-    response.headers.get('content-type')?.includes('application/json') === true;
+  cloudflareWorker = isCloudflareHealthResponse(response);
   return cloudflareWorker;
 }
 

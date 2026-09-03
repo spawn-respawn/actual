@@ -5,8 +5,8 @@ import { registerSW } from 'virtual:pwa-register';
 // oxlint-disable-next-line typescript-paths/absolute-parent-import
 import packageJson from '../package.json';
 
-import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
 import { syncMutation } from './cloudflare-import';
+import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
 
 const backendWorkerUrl = new URL('./browser-server.js', import.meta.url);
 

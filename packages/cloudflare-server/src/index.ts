@@ -8,6 +8,8 @@ import type {
 import { loadRuntimeConfig } from './config';
 import { applySecurityHeaders } from './security-headers';
 
+const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
+
 export { D1BudgetRepository } from './budget-repository';
 export type {
   BudgetAccountImport,
@@ -49,10 +51,19 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   try {
     await env.DB.prepare('SELECT 1').first();
   } catch {
-    return Response.json({ status: 'unhealthy' }, { status: 503 });
+    return Response.json(
+      { status: 'unhealthy' },
+      {
+        status: 503,
+        headers: { [CLOUDFLARE_HEALTH_HEADER]: 'true' },
+      },
+    );
   }
 
-  return Response.json({ status: 'ok' });
+  return Response.json(
+    { status: 'ok' },
+    { headers: { [CLOUDFLARE_HEALTH_HEADER]: 'true' } },
+  );
 }
 
 async function handleBudgetRequest(

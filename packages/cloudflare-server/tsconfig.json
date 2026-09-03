@@ -3,8 +3,13 @@
   "compilerOptions": {
     "composite": true,
     "lib": ["ES2022", "WebWorker"],
-    "noEmit": true,
+    "noEmit": false,
     "strict": true,
+    "declaration": true,
+    "declarationMap": true,
+    "emitDeclarationOnly": true,
+    "outDir": "build/types",
+    "rootDir": ".",
     "tsBuildInfoFile": "build/.tsbuildinfo",
     "types": [
       "vite/client",

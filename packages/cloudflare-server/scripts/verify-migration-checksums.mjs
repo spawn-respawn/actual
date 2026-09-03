@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const migrationsDirectory = fileURLToPath(new URL('../migrations/', import.meta.url));
+const migrationsDirectory = fileURLToPath(
+  new URL('../migrations/', import.meta.url),
+);
 const checksumsPath = fileURLToPath(
   new URL('../migrations/checksums.json', import.meta.url),
 );
