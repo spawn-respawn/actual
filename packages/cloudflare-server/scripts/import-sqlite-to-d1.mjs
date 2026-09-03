@@ -29,6 +29,30 @@ const requiredTables = [
   'payees',
   'transactions',
 ];
+const additionalTables = [
+  'created_budgets',
+  'banks',
+  'account_groups',
+  'category_mapping',
+  'payee_mapping',
+  'payee_locations',
+  'pending_transactions',
+  'zero_budget_months',
+  'zero_budgets',
+  'reflect_budgets',
+  'notes',
+  'rules',
+  'schedules',
+  'schedules_next_date',
+  'schedules_json_paths',
+  'preferences',
+  'transaction_filters',
+  'custom_reports',
+  'dashboard_pages',
+  'dashboard',
+  'cleanup_groups',
+  'tags',
+];
 const availableTables = new Set(
   source
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -48,6 +72,14 @@ const counts = Object.fromEntries(
     table,
     source.prepare(`SELECT COUNT(*) AS count FROM ${table}`).pluck().get(),
   ]),
+);
+const tableCounts = Object.fromEntries(
+  additionalTables
+    .filter(table => availableTables.has(table))
+    .map(table => [
+      table,
+      source.prepare(`SELECT COUNT(*) AS count FROM ${table}`).pluck().get(),
+    ]),
 );
 source.close();
 
@@ -94,7 +126,8 @@ try {
        UNION ALL SELECT 'category_groups', COUNT(*) FROM budget_category_groups
        UNION ALL SELECT 'categories', COUNT(*) FROM budget_categories
        UNION ALL SELECT 'payees', COUNT(*) FROM budget_payees
-       UNION ALL SELECT 'transactions', COUNT(*) FROM budget_transactions`,
+       UNION ALL SELECT 'transactions', COUNT(*) FROM budget_transactions
+       UNION ALL SELECT table_name, COUNT(*) FROM budget_records GROUP BY table_name`,
       '--config',
       'wrangler.jsonc',
       '--json',
@@ -115,12 +148,28 @@ try {
       );
     }
   }
+  for (const [table, count] of Object.entries(tableCounts)) {
+    const expectedCount = Number(count);
+    const actualCount = destinationCounts[table] ?? 0;
+    if (actualCount !== expectedCount) {
+      throw new Error(
+        `Import verification failed for ${table}: expected ${expectedCount}, got ${actualCount}`,
+      );
+    }
+  }
+  const additionalRowCount = Object.values(tableCounts).reduce(
+    (total, count) => total + Number(count),
+    0,
+  );
 
   process.stdout.write(
     `Imported ${Number(counts.accounts)} accounts, ${Number(counts.category_groups)} category groups, ` +
       `${Number(counts.categories)} categories, ${Number(counts.payees)} payees, and ` +
       `${Number(counts.transactions)} transactions ` +
       `into ${isRemote ? 'production' : 'local'} D1.\n`,
+  );
+  process.stdout.write(
+    `Preserved ${Number(additionalRowCount)} additional budget rows.\n`,
   );
   process.stdout.write(`Generated SQL size: ${sql.length} bytes\n`);
 } finally {

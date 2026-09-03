@@ -20,19 +20,24 @@ describe('D1BudgetRepository', () => {
          balance_limit INTEGER, mask TEXT, official_name TEXT, type TEXT,
          subtype TEXT, bank TEXT, sort_order REAL,
          offbudget INTEGER NOT NULL DEFAULT 0,
-         closed INTEGER NOT NULL DEFAULT 0, tombstone INTEGER NOT NULL DEFAULT 0
+          closed INTEGER NOT NULL DEFAULT 0, tombstone INTEGER NOT NULL DEFAULT 0,
+          account_sync_source TEXT, last_reconciled TEXT, last_sync TEXT,
+          bank_sync_status TEXT, account_group_id TEXT
        )`,
     ).run();
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS budget_categories (
          id TEXT PRIMARY KEY, name TEXT NOT NULL, is_income INTEGER NOT NULL DEFAULT 0,
-         category_group_id TEXT, sort_order REAL, tombstone INTEGER NOT NULL DEFAULT 0
+          category_group_id TEXT, sort_order REAL, tombstone INTEGER NOT NULL DEFAULT 0,
+          hidden INTEGER NOT NULL DEFAULT 0, goal_def TEXT, cleanup_def TEXT,
+          template_settings TEXT
        )`,
     ).run();
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS budget_category_groups (
          id TEXT PRIMARY KEY, name TEXT NOT NULL, is_income INTEGER NOT NULL DEFAULT 0,
-         sort_order REAL, tombstone INTEGER NOT NULL DEFAULT 0
+          sort_order REAL, tombstone INTEGER NOT NULL DEFAULT 0,
+          hidden INTEGER NOT NULL DEFAULT 0
        )`,
     ).run();
     await workerEnv.DB.prepare(
@@ -55,15 +60,23 @@ describe('D1BudgetRepository', () => {
          sort_order REAL,
          is_parent INTEGER NOT NULL DEFAULT 0,
          is_child INTEGER NOT NULL DEFAULT 0,
-         tombstone INTEGER NOT NULL DEFAULT 0
+          tombstone INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
+          cleared INTEGER NOT NULL DEFAULT 1, pending INTEGER NOT NULL DEFAULT 0,
+          reconciled INTEGER NOT NULL DEFAULT 0, schedule TEXT, raw_synced_data TEXT
        )`,
     ).run();
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS budget_payees (
          id TEXT PRIMARY KEY, name TEXT NOT NULL, transfer_acct TEXT,
          favorite INTEGER NOT NULL DEFAULT 0, learn_categories INTEGER NOT NULL DEFAULT 0,
-         tombstone INTEGER NOT NULL DEFAULT 0
+          tombstone INTEGER NOT NULL DEFAULT 0, category TEXT
        )`,
+    ).run();
+    await workerEnv.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS budget_records (
+        table_name TEXT NOT NULL, record_key TEXT NOT NULL, row_json TEXT NOT NULL,
+        PRIMARY KEY (table_name, record_key)
+      )`,
     ).run();
     await workerEnv.DB.batch([
       workerEnv.DB.prepare(
@@ -86,6 +99,13 @@ describe('D1BudgetRepository', () => {
         `CREATE TABLE IF NOT EXISTS budget_import_payees AS
          SELECT '' AS import_id, * FROM budget_payees WHERE 0`,
       ),
+      workerEnv.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS budget_import_records (
+          import_id TEXT NOT NULL, table_name TEXT NOT NULL,
+          record_key TEXT NOT NULL, row_json TEXT NOT NULL,
+          PRIMARY KEY (import_id, table_name, record_key)
+        )`,
+      ),
     ]);
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS import_runs (
@@ -102,6 +122,7 @@ describe('D1BudgetRepository', () => {
       workerEnv.DB.prepare('DELETE FROM budget_categories'),
       workerEnv.DB.prepare('DELETE FROM budget_category_groups'),
       workerEnv.DB.prepare('DELETE FROM budget_accounts'),
+      workerEnv.DB.prepare('DELETE FROM budget_records'),
     ]);
     repository = new D1BudgetRepository(workerEnv.DB);
   });
@@ -372,6 +393,47 @@ describe('D1BudgetRepository', () => {
     });
 
     expect(response.status).toBe(400);
+  });
+
+  it('preserves additional budget tables in snapshots', async () => {
+    await repository.importRows(
+      'data-import',
+      'zero_budgets',
+      [
+        {
+          id: '2026-09-category-1',
+          month: 202609,
+          category: 'category-1',
+          amount: 500,
+          carryover: 1,
+        },
+      ],
+      true,
+    );
+
+    await expect(repository.commitImport('data-import')).resolves.toEqual({
+      accounts: 0,
+      categoryGroups: 0,
+      categories: 0,
+      payees: 0,
+      transactions: 0,
+      tables: { zero_budgets: 1 },
+    });
+    await expect(repository.getSnapshot()).resolves.toEqual(
+      expect.objectContaining({
+        tables: expect.objectContaining({
+          zero_budgets: [
+            {
+              id: '2026-09-category-1',
+              month: 202609,
+              category: 'category-1',
+              amount: 500,
+              carryover: 1,
+            },
+          ],
+        }),
+      }),
+    );
   });
 
   it('commits accounts, categories, and transactions together', async () => {

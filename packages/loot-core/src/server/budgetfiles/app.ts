@@ -7,6 +7,7 @@ import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import * as fs from '#platform/server/fs';
 import { logger } from '#platform/server/log';
+import type { SqlParam } from '#platform/server/sqlite';
 import { createApp } from '#server/app';
 import * as budget from '#server/budget/base';
 import * as cloudStorage from '#server/cloud-storage';
@@ -21,7 +22,6 @@ import * as prefs from '#server/prefs';
 import { getServer } from '#server/server-config';
 import * as sheet from '#server/sheet';
 import {
-  batchMessages,
   clearFullSyncTimeout,
   initialFullSync,
   setSyncingMode,
@@ -48,6 +48,35 @@ import {
 
 const DEMO_BUDGET_ID = '_demo-budget';
 const TEST_BUDGET_ID = '_test-budget';
+const HYDRATABLE_TABLES = [
+  'created_budgets',
+  'banks',
+  'account_groups',
+  'accounts',
+  'category_groups',
+  'categories',
+  'category_mapping',
+  'payees',
+  'payee_mapping',
+  'payee_locations',
+  'pending_transactions',
+  'transactions',
+  'zero_budget_months',
+  'zero_budgets',
+  'reflect_budgets',
+  'notes',
+  'rules',
+  'schedules',
+  'schedules_next_date',
+  'schedules_json_paths',
+  'preferences',
+  'transaction_filters',
+  'custom_reports',
+  'dashboard_pages',
+  'dashboard',
+  'cleanup_groups',
+  'tags',
+] as const;
 
 export type BudgetFileHandlers = {
   'validate-budget-name': typeof handleValidateBudgetName;
@@ -474,39 +503,66 @@ async function hydrateBudget({
   categories,
   payees,
   transactions,
+  tables = {},
 }: {
   accounts: Record<string, unknown>[];
   categoryGroups: Record<string, unknown>[];
   categories: Record<string, unknown>[];
   payees: Record<string, unknown>[];
   transactions: Record<string, unknown>[];
+  tables?: Record<string, Record<string, unknown>[]>;
 }) {
-  const tables = [
-    { name: 'accounts', rows: accounts },
-    { name: 'category_groups', rows: categoryGroups },
-    { name: 'categories', rows: categories },
-    { name: 'payees', rows: payees },
-    { name: 'transactions', rows: transactions },
-  ];
+  const rowsByTable: Record<string, Record<string, unknown>[]> = {
+    ...tables,
+    accounts,
+    category_groups: categoryGroups,
+    categories,
+    payees,
+    transactions,
+  };
 
-  await batchMessages(async () => {
-    for (const { name, rows } of tables) {
-      const remoteIds = new Set(rows.map(row => row.id));
-      const localRows = await db.all<{ id: string }>(`SELECT id FROM ${name}`);
+  await db.asyncTransaction(async () => {
+    for (const name of [...HYDRATABLE_TABLES].reverse()) {
+      if (!Object.hasOwn(rowsByTable, name)) continue;
+      const columns = await tableColumns(name);
+      if (columns.size === 0) continue;
+      await db.run(`DELETE FROM ${name}`);
+    }
 
-      await Promise.all(
-        rows
-          .map(row => db.insert(name, row))
-          .concat(
-            localRows
-              .filter(row => !remoteIds.has(row.id))
-              .map(row => db.delete_(name, row.id)),
-          ),
-      );
+    for (const name of HYDRATABLE_TABLES) {
+      const rows = rowsByTable[name];
+      if (!rows) continue;
+      const columns = await tableColumns(name);
+      if (columns.size === 0) continue;
+
+      for (const row of rows) {
+        const rowColumns = Object.keys(row).filter(column =>
+          columns.has(column),
+        );
+        if (rowColumns.length === 0) continue;
+        await db.run(
+          `INSERT INTO ${name} (${rowColumns.join(', ')}) VALUES (${rowColumns
+            .map(() => '?')
+            .join(', ')})`,
+          rowColumns.map(column => sqlParam(row[column])),
+        );
+      }
     }
   });
 
   return { hydrated: true };
+}
+
+function sqlParam(value: unknown): SqlParam {
+  if (value === null) return null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return value;
+  throw new Error('Cloudflare hydration contains an unsupported value');
+}
+
+async function tableColumns(table: (typeof HYDRATABLE_TABLES)[number]) {
+  const rows = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  return new Set(rows.map(row => row.name));
 }
 
 async function importBudget({

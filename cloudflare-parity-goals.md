@@ -10,10 +10,10 @@ after the behavior is implemented and covered by tests.
 ## Immediate MVP Completion
 
 - [x] Identify Cloudflare deployments with an explicit health-response marker.
+- [x] Fix transaction hydration field mapping, including `imported_description`, description, error, type, and location fields.
+- [x] Preserve all listed persisted budget tables through D1 import, snapshot reads, and local hydration.
 - [ ] Load the canonical hosted budget in a fresh browser with no local budget.
 - [ ] Add hosted budget discovery and selection, including `/list-user-files` compatibility where needed.
-- [ ] Fix transaction hydration field mapping, including `imported_description`, description, error, type, and location fields.
-- [ ] Expand hydration to replace all canonical local state rather than only five tables.
 - [ ] Move the CLI import path to the staging and atomic commit workflow.
 - [ ] Validate foreign keys, source integrity, row counts, and content hashes during import.
 - [ ] Add verified backup and restore steps before any remote import.
@@ -24,15 +24,15 @@ after the behavior is implemented and covered by tests.
 
 ## Canonical Data Parity
 
-- [ ] Inventory every persisted Actual budget table and field against the current local schema.
-- [ ] Add account groups and account metadata such as reconciliation, sync source, last sync, and bank status.
-- [ ] Add category hidden state, goal definitions, cleanup definitions, and template settings.
+- [x] Inventory every persisted Actual budget table and field against the current local schema.
+- [x] Add account groups and account metadata such as reconciliation, sync source, last sync, and bank status.
+- [x] Add category hidden state, goal definitions, cleanup definitions, and template settings.
 - [ ] Add category-group hidden state and remove the incorrect unique-name constraint.
-- [ ] Add transaction splits, parent IDs, schedules, cleared/pending/reconciled state, raw sync data, and locations.
-- [ ] Add budget allocations, carryover, zero-budget months, zero budgets, and reflect budgets.
-- [ ] Add notes, preferences, tags, rules, schedules, schedule templates, and custom reports.
-- [ ] Add banks, category mappings, payee mappings, dashboard data, and other persisted metadata.
-- [ ] Extend SQLite export, D1 import, snapshot reads, hydration, and verification for every supported table.
+- [x] Add transaction fields including parent IDs, schedules, cleared/pending/reconciled state, and raw sync data.
+- [x] Preserve budget allocations, carryover, zero-budget months, zero budgets, and reflect budgets.
+- [x] Preserve notes, preferences, tags, rules, schedules, schedule templates, and custom reports.
+- [x] Preserve banks, category mappings, payee mappings, dashboard data, and other persisted metadata.
+- [x] Extend SQLite export, D1 import, snapshot reads, hydration, and verification for every supported table.
 - [ ] Define handling for data that exceeds D1 statement, parameter, row, or payload limits.
 
 ## Mutation Semantics

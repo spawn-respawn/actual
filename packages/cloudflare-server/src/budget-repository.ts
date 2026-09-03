@@ -8,6 +8,22 @@ export type BudgetTransaction = {
   notes: string | null;
   date: number | null;
   tombstone: boolean;
+  financialId?: string | null;
+  type?: string | null;
+  location?: string | null;
+  error?: string | null;
+  importedDescription?: string | null;
+  startingBalanceFlag?: boolean;
+  transferredId?: string | null;
+  sortOrder?: number | null;
+  isParent?: boolean;
+  isChild?: boolean;
+  parentId?: string | null;
+  cleared?: boolean;
+  pending?: boolean;
+  reconciled?: boolean;
+  schedule?: string | null;
+  rawSyncedData?: string | null;
 };
 
 export type TransactionPatch = {
@@ -19,6 +35,12 @@ export type TransactionPatch = {
   notes?: string | null;
   date?: number | null;
   tombstone?: boolean;
+  parentId?: string | null;
+  cleared?: boolean;
+  pending?: boolean;
+  reconciled?: boolean;
+  schedule?: string | null;
+  rawSyncedData?: string | null;
 };
 
 export type BudgetAccountImport = {
@@ -37,6 +59,11 @@ export type BudgetAccountImport = {
   offbudget: boolean;
   closed: boolean;
   tombstone: boolean;
+  accountSyncSource?: string | null;
+  lastReconciled?: string | null;
+  lastSync?: string | null;
+  bankSyncStatus?: string | null;
+  accountGroupId?: string | null;
 };
 
 export type BudgetCategoryGroupImport = {
@@ -45,6 +72,7 @@ export type BudgetCategoryGroupImport = {
   isIncome: boolean;
   sortOrder: number | null;
   tombstone: boolean;
+  hidden?: boolean;
 };
 
 export type BudgetCategoryImport = {
@@ -54,6 +82,10 @@ export type BudgetCategoryImport = {
   categoryGroupId: string | null;
   sortOrder: number | null;
   tombstone: boolean;
+  hidden?: boolean;
+  goalDef?: string | null;
+  cleanupDef?: string | null;
+  templateSettings?: string | null;
 };
 
 export type BudgetPayeeImport = {
@@ -63,6 +95,7 @@ export type BudgetPayeeImport = {
   favorite: boolean;
   learnCategories: boolean;
   tombstone: boolean;
+  category?: string | null;
 };
 
 export type BudgetTransactionImport = BudgetTransaction & {
@@ -76,6 +109,12 @@ export type BudgetTransactionImport = BudgetTransaction & {
   sortOrder: number | null;
   isParent: boolean;
   isChild: boolean;
+  parentId?: string | null;
+  cleared?: boolean;
+  pending?: boolean;
+  reconciled?: boolean;
+  schedule?: string | null;
+  rawSyncedData?: string | null;
 };
 
 export type BudgetImportTable =
@@ -83,7 +122,37 @@ export type BudgetImportTable =
   | 'category-groups'
   | 'categories'
   | 'payees'
-  | 'transactions';
+  | 'transactions'
+  | AdditionalBudgetTable;
+
+export const ADDITIONAL_BUDGET_TABLES = [
+  'created_budgets',
+  'banks',
+  'account_groups',
+  'category_mapping',
+  'payee_mapping',
+  'payee_locations',
+  'pending_transactions',
+  'zero_budget_months',
+  'zero_budgets',
+  'reflect_budgets',
+  'notes',
+  'rules',
+  'schedules',
+  'schedules_next_date',
+  'schedules_json_paths',
+  'preferences',
+  'transaction_filters',
+  'custom_reports',
+  'dashboard_pages',
+  'dashboard',
+  'cleanup_groups',
+  'tags',
+] as const;
+
+export type AdditionalBudgetTable = (typeof ADDITIONAL_BUDGET_TABLES)[number];
+
+export type BudgetRecord = Record<string, unknown>;
 
 export type BudgetImportCounts = {
   accounts: number;
@@ -91,6 +160,7 @@ export type BudgetImportCounts = {
   categories: number;
   payees: number;
   transactions: number;
+  tables?: Record<string, number>;
 };
 
 export type BudgetSnapshot = {
@@ -99,6 +169,7 @@ export type BudgetSnapshot = {
   categories: BudgetCategoryImport[];
   payees: BudgetPayeeImport[];
   transactions: BudgetTransactionImport[];
+  tables: Partial<Record<AdditionalBudgetTable, BudgetRecord[]>>;
 };
 
 export type AccountUpdate = {
@@ -108,6 +179,11 @@ export type AccountUpdate = {
   closed?: boolean;
   sortOrder?: number | null;
   tombstone?: boolean;
+  accountSyncSource?: string | null;
+  lastReconciled?: string | null;
+  lastSync?: string | null;
+  bankSyncStatus?: string | null;
+  accountGroupId?: string | null;
 };
 
 export type CategoryUpdate = {
@@ -117,6 +193,10 @@ export type CategoryUpdate = {
   categoryGroupId?: string | null;
   sortOrder?: number | null;
   tombstone?: boolean;
+  hidden?: boolean;
+  goalDef?: string | null;
+  cleanupDef?: string | null;
+  templateSettings?: string | null;
 };
 
 export type CategoryGroupUpdate = {
@@ -125,6 +205,7 @@ export type CategoryGroupUpdate = {
   isIncome?: boolean;
   sortOrder?: number | null;
   tombstone?: boolean;
+  hidden?: boolean;
 };
 
 export type PayeeUpdate = {
@@ -134,6 +215,7 @@ export type PayeeUpdate = {
   favorite?: boolean;
   learnCategories?: boolean;
   tombstone?: boolean;
+  category?: string | null;
 };
 
 type EntityChangeSet<Added, Updated> = {
@@ -210,6 +292,11 @@ type BudgetAccountRow = {
   offbudget: number;
   closed: number;
   tombstone: number;
+  account_sync_source: string | null;
+  last_reconciled: string | null;
+  last_sync: string | null;
+  bank_sync_status: string | null;
+  account_group_id: string | null;
 };
 
 type BudgetCategoryGroupRow = {
@@ -218,10 +305,15 @@ type BudgetCategoryGroupRow = {
   is_income: number;
   sort_order: number | null;
   tombstone: number;
+  hidden: number;
 };
 
 type BudgetCategoryRow = BudgetCategoryGroupRow & {
   category_group_id: string | null;
+  hidden: number;
+  goal_def: string | null;
+  cleanup_def: string | null;
+  template_settings: string | null;
 };
 
 type BudgetPayeeRow = {
@@ -231,6 +323,7 @@ type BudgetPayeeRow = {
   favorite: number;
   learn_categories: number;
   tombstone: number;
+  category: string | null;
 };
 
 type BudgetTransactionImportRow = TransactionRow & {
@@ -244,50 +337,76 @@ type BudgetTransactionImportRow = TransactionRow & {
   sort_order: number | null;
   is_parent: number;
   is_child: number;
+  parent_id: string | null;
+  cleared: number;
+  pending: number;
+  reconciled: number;
+  schedule: string | null;
+  raw_synced_data: string | null;
+};
+
+type BudgetRecordRow = {
+  table_name: AdditionalBudgetTable;
+  record_key: string;
+  row_json: string;
 };
 
 export class D1BudgetRepository {
   constructor(private readonly database: D1Database) {}
 
   async getSnapshot(): Promise<BudgetSnapshot> {
-    const [accounts, categoryGroups, categories, payees, transactions] =
-      await Promise.all([
-        this.database
-          .prepare(
-            `SELECT id, name, account_id, balance_current, balance_available,
+    const [
+      accounts,
+      categoryGroups,
+      categories,
+      payees,
+      transactions,
+      records,
+    ] = await Promise.all([
+      this.database
+        .prepare(
+          `SELECT id, name, account_id, balance_current, balance_available,
               balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
-              closed, tombstone
+              closed, tombstone, account_sync_source, last_reconciled, last_sync,
+              bank_sync_status, account_group_id
              FROM budget_accounts ORDER BY id`,
-          )
-          .all<BudgetAccountRow>(),
-        this.database
-          .prepare(
-            `SELECT id, name, is_income, sort_order, tombstone
+        )
+        .all<BudgetAccountRow>(),
+      this.database
+        .prepare(
+          `SELECT id, name, is_income, sort_order, tombstone, hidden
              FROM budget_category_groups ORDER BY sort_order, id`,
-          )
-          .all<BudgetCategoryGroupRow>(),
-        this.database
-          .prepare(
-            `SELECT id, name, is_income, category_group_id, sort_order, tombstone
+        )
+        .all<BudgetCategoryGroupRow>(),
+      this.database
+        .prepare(
+          `SELECT id, name, is_income, category_group_id, sort_order, tombstone,
+              hidden, goal_def, cleanup_def, template_settings
              FROM budget_categories ORDER BY sort_order, id`,
-          )
-          .all<BudgetCategoryRow>(),
-        this.database
-          .prepare(
-            `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone
+        )
+        .all<BudgetCategoryRow>(),
+      this.database
+        .prepare(
+          `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
              FROM budget_payees ORDER BY name, id`,
-          )
-          .all<BudgetPayeeRow>(),
-        this.database
-          .prepare(
-            `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
+        )
+        .all<BudgetPayeeRow>(),
+      this.database
+        .prepare(
+          `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
               financial_id, type, location, error, imported_description,
               starting_balance_flag, transferred_id, sort_order, is_parent,
-              is_child, tombstone
+              is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
+              raw_synced_data
              FROM budget_transactions ORDER BY date, id`,
-          )
-          .all<BudgetTransactionImportRow>(),
-      ]);
+        )
+        .all<BudgetTransactionImportRow>(),
+      this.database
+        .prepare(
+          'SELECT table_name, record_key, row_json FROM budget_records ORDER BY table_name, record_key',
+        )
+        .all<BudgetRecordRow>(),
+    ]);
 
     return {
       accounts: accounts.results.map(toAccountImport),
@@ -295,6 +414,7 @@ export class D1BudgetRepository {
       categories: categories.results.map(toCategoryImport),
       payees: payees.results.map(toPayeeImport),
       transactions: transactions.results.map(toTransactionImport),
+      tables: recordsToTables(records.results),
     };
   }
 
@@ -475,6 +595,7 @@ export class D1BudgetRepository {
       | BudgetCategoryImport
       | BudgetPayeeImport
       | BudgetTransactionImport
+      | BudgetRecord
     >,
     replace: boolean,
   ): Promise<number> {
@@ -510,12 +631,15 @@ export class D1BudgetRepository {
               'DELETE FROM budget_import_transactions WHERE import_id = ?',
             )
             .bind(importId),
+          this.database
+            .prepare('DELETE FROM budget_import_records WHERE import_id = ?')
+            .bind(importId),
         ]
       : [];
 
     for (const row of rows) {
       statements.push(
-        importStatement(this.database, stagingTable, row, importId),
+        importStatement(this.database, stagingTable, table, row, importId),
       );
     }
     await this.database.batch(statements);
@@ -537,51 +661,64 @@ export class D1BudgetRepository {
       this.database.prepare('DELETE FROM budget_categories'),
       this.database.prepare('DELETE FROM budget_category_groups'),
       this.database.prepare('DELETE FROM budget_accounts'),
+      this.database.prepare('DELETE FROM budget_records'),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_accounts
-         (id, name, account_id, balance_current, balance_available, balance_limit,
-          mask, official_name, type, subtype, bank, sort_order, offbudget,
-          closed, tombstone)
-         SELECT id, name, account_id, balance_current, balance_available,
-           balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
-           closed, tombstone
-         FROM budget_import_accounts WHERE import_id = ?`,
+          (id, name, account_id, balance_current, balance_available, balance_limit,
+           mask, official_name, type, subtype, bank, sort_order, offbudget,
+           closed, tombstone, account_sync_source, last_reconciled, last_sync,
+           bank_sync_status, account_group_id)
+          SELECT id, name, account_id, balance_current, balance_available,
+            balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
+            closed, tombstone, account_sync_source, last_reconciled, last_sync,
+            bank_sync_status, account_group_id
+          FROM budget_import_accounts WHERE import_id = ?`,
         )
         .bind(importId),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_category_groups
-         SELECT id, name, is_income, sort_order, tombstone
-         FROM budget_import_category_groups WHERE import_id = ?`,
+          SELECT id, name, is_income, sort_order, tombstone, hidden
+          FROM budget_import_category_groups WHERE import_id = ?`,
         )
         .bind(importId),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_categories
-         SELECT id, name, is_income, category_group_id, sort_order, tombstone
-         FROM budget_import_categories WHERE import_id = ?`,
+          SELECT id, name, is_income, category_group_id, sort_order, tombstone,
+            hidden, goal_def, cleanup_def, template_settings
+          FROM budget_import_categories WHERE import_id = ?`,
         )
         .bind(importId),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_payees
-         SELECT id, name, transfer_acct, favorite, learn_categories, tombstone
-         FROM budget_import_payees WHERE import_id = ?`,
+          SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
+          FROM budget_import_payees WHERE import_id = ?`,
         )
         .bind(importId),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_transactions
          (id, account_id, payee_id, category_id, amount, description, notes, date,
-           financial_id, type, location, error, imported_description,
-           starting_balance_flag, transferred_id, sort_order, is_parent,
-           is_child, tombstone)
-         SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
-           financial_id, type, location, error, imported_description,
-           starting_balance_flag, transferred_id, sort_order, is_parent,
-           is_child, tombstone
-         FROM budget_import_transactions WHERE import_id = ?`,
+            financial_id, type, location, error, imported_description,
+            starting_balance_flag, transferred_id, sort_order, is_parent,
+            is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
+            raw_synced_data)
+          SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
+            financial_id, type, location, error, imported_description,
+            starting_balance_flag, transferred_id, sort_order, is_parent,
+            is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
+            raw_synced_data
+          FROM budget_import_transactions WHERE import_id = ?`,
+        )
+        .bind(importId),
+      this.database
+        .prepare(
+          `INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json)
+           SELECT table_name, record_key, row_json
+           FROM budget_import_records WHERE import_id = ?`,
         )
         .bind(importId),
       this.database
@@ -602,6 +739,9 @@ export class D1BudgetRepository {
         .prepare('DELETE FROM budget_import_transactions WHERE import_id = ?')
         .bind(importId),
       this.database
+        .prepare('DELETE FROM budget_import_records WHERE import_id = ?')
+        .bind(importId),
+      this.database
         .prepare(
           `UPDATE import_runs
            SET status = 'verified', completed_at = CURRENT_TIMESTAMP
@@ -610,7 +750,7 @@ export class D1BudgetRepository {
         .bind(importId),
     ]);
 
-    const [accounts, categoryGroups, categories, payees, transactions] =
+    const [accounts, categoryGroups, categories, payees, transactions, tables] =
       await Promise.all([
         this.database
           .prepare('SELECT COUNT(*) AS count FROM budget_accounts')
@@ -627,14 +767,25 @@ export class D1BudgetRepository {
         this.database
           .prepare('SELECT COUNT(*) AS count FROM budget_transactions')
           .first<{ count: number }>(),
+        this.database
+          .prepare(
+            'SELECT table_name, COUNT(*) AS count FROM budget_records GROUP BY table_name',
+          )
+          .all<{ table_name: string; count: number }>(),
       ]);
-    return {
+    const counts: BudgetImportCounts = {
       accounts: accounts?.count ?? 0,
       categoryGroups: categoryGroups?.count ?? 0,
       categories: categories?.count ?? 0,
       payees: payees?.count ?? 0,
       transactions: transactions?.count ?? 0,
     };
+    if (tables.results.length > 0) {
+      counts.tables = Object.fromEntries(
+        tables.results.map(row => [row.table_name, row.count]),
+      );
+    }
+    return counts;
   }
 }
 
@@ -754,10 +905,11 @@ function entityInsertStatement(
     return database
       .prepare(
         `INSERT OR REPLACE INTO budget_accounts
-         (id, name, account_id, balance_current, balance_available, balance_limit,
-          mask, official_name, type, subtype, bank, sort_order, offbudget,
-          closed, tombstone)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, name, account_id, balance_current, balance_available, balance_limit,
+           mask, official_name, type, subtype, bank, sort_order, offbudget,
+           closed, tombstone, account_sync_source, last_reconciled, last_sync,
+           bank_sync_status, account_group_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         account.id,
@@ -775,6 +927,11 @@ function entityInsertStatement(
         account.offbudget ? 1 : 0,
         account.closed ? 1 : 0,
         account.tombstone ? 1 : 0,
+        account.accountSyncSource ?? null,
+        account.lastReconciled ?? null,
+        account.lastSync ?? null,
+        account.bankSyncStatus ?? null,
+        account.accountGroupId ?? null,
       );
   }
   if (table === 'categoryGroups') {
@@ -782,7 +939,8 @@ function entityInsertStatement(
     return database
       .prepare(
         `INSERT OR REPLACE INTO budget_category_groups
-         (id, name, is_income, sort_order, tombstone) VALUES (?, ?, ?, ?, ?)`,
+          (id, name, is_income, sort_order, tombstone, hidden)
+          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         group.id,
@@ -790,6 +948,7 @@ function entityInsertStatement(
         group.isIncome ? 1 : 0,
         group.sortOrder,
         group.tombstone ? 1 : 0,
+        group.hidden ? 1 : 0,
       );
   }
   if (table === 'categories') {
@@ -797,8 +956,9 @@ function entityInsertStatement(
     return database
       .prepare(
         `INSERT OR REPLACE INTO budget_categories
-         (id, name, is_income, category_group_id, sort_order, tombstone)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+          (id, name, is_income, category_group_id, sort_order, tombstone,
+           hidden, goal_def, cleanup_def, template_settings)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         category.id,
@@ -807,14 +967,18 @@ function entityInsertStatement(
         category.categoryGroupId,
         category.sortOrder,
         category.tombstone ? 1 : 0,
+        category.hidden ? 1 : 0,
+        category.goalDef ?? null,
+        category.cleanupDef ?? null,
+        category.templateSettings ?? null,
       );
   }
   const payee = row as BudgetPayeeImport;
   return database
     .prepare(
       `INSERT OR REPLACE INTO budget_payees
-       (id, name, transfer_acct, favorite, learn_categories, tombstone)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (id, name, transfer_acct, favorite, learn_categories, tombstone, category)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       payee.id,
@@ -823,6 +987,7 @@ function entityInsertStatement(
       payee.favorite ? 1 : 0,
       payee.learnCategories ? 1 : 0,
       payee.tombstone ? 1 : 0,
+      payee.category ?? null,
     );
 }
 
@@ -862,6 +1027,11 @@ function entityUpdateStatement(
                 ? 1
                 : 0,
           ],
+          ['account_sync_source', source.accountSyncSource],
+          ['last_reconciled', source.lastReconciled],
+          ['last_sync', source.lastSync],
+          ['bank_sync_status', source.bankSyncStatus],
+          ['account_group_id', source.accountGroupId],
         ]
       : table === 'categoryGroups'
         ? [
@@ -882,6 +1052,10 @@ function entityUpdateStatement(
                 : source.tombstone
                   ? 1
                   : 0,
+            ],
+            [
+              'hidden',
+              source.hidden === undefined ? undefined : source.hidden ? 1 : 0,
             ],
           ]
         : table === 'categories'
@@ -905,6 +1079,13 @@ function entityUpdateStatement(
                     ? 1
                     : 0,
               ],
+              [
+                'hidden',
+                source.hidden === undefined ? undefined : source.hidden ? 1 : 0,
+              ],
+              ['goal_def', source.goalDef],
+              ['cleanup_def', source.cleanupDef],
+              ['template_settings', source.templateSettings],
             ]
           : [
               ['name', source.name],
@@ -933,6 +1114,7 @@ function entityUpdateStatement(
                     ? 1
                     : 0,
               ],
+              ['category', source.category],
             ];
   for (const [column, value] of fields) {
     addUpdate(assignments, values, String(column), entityValue(value));
@@ -965,14 +1147,25 @@ function entityTableName(table: EntityTable): string {
 function importStatement(
   database: D1Database,
   table: string,
+  sourceTable: BudgetImportTable,
   row:
     | BudgetAccountImport
     | BudgetCategoryGroupImport
     | BudgetCategoryImport
     | BudgetPayeeImport
-    | BudgetTransactionImport,
+    | BudgetTransactionImport
+    | BudgetRecord,
   importId: string,
 ): D1PreparedStatement {
+  if (table === 'budget_import_records') {
+    const record = row as BudgetRecord;
+    return database
+      .prepare(
+        `INSERT OR REPLACE INTO budget_import_records
+         (import_id, table_name, record_key, row_json) VALUES (?, ?, ?, ?)`,
+      )
+      .bind(importId, sourceTable, recordKey(record), JSON.stringify(record));
+  }
   const columns = ['import_id', ...columnsForTable(table)];
 
   if (table.endsWith('accounts')) {
@@ -1000,6 +1193,11 @@ function importStatement(
         account.offbudget ? 1 : 0,
         account.closed ? 1 : 0,
         account.tombstone ? 1 : 0,
+        account.accountSyncSource ?? null,
+        account.lastReconciled ?? null,
+        account.lastSync ?? null,
+        account.bankSyncStatus ?? null,
+        account.accountGroupId ?? null,
       );
   }
 
@@ -1017,6 +1215,7 @@ function importStatement(
         group.isIncome ? 1 : 0,
         group.sortOrder,
         group.tombstone ? 1 : 0,
+        group.hidden ? 1 : 0,
       );
   }
 
@@ -1035,6 +1234,10 @@ function importStatement(
         category.categoryGroupId,
         category.sortOrder,
         category.tombstone ? 1 : 0,
+        category.hidden ? 1 : 0,
+        category.goalDef ?? null,
+        category.cleanupDef ?? null,
+        category.templateSettings ?? null,
       );
   }
 
@@ -1053,6 +1256,7 @@ function importStatement(
         payee.favorite ? 1 : 0,
         payee.learnCategories ? 1 : 0,
         payee.tombstone ? 1 : 0,
+        payee.category ?? null,
       );
   }
 
@@ -1084,6 +1288,12 @@ function importStatement(
       transaction.isParent ? 1 : 0,
       transaction.isChild ? 1 : 0,
       transaction.tombstone ? 1 : 0,
+      transaction.parentId ?? null,
+      transaction.cleared === undefined ? 1 : transaction.cleared ? 1 : 0,
+      transaction.pending ? 1 : 0,
+      transaction.reconciled ? 1 : 0,
+      transaction.schedule ?? null,
+      transaction.rawSyncedData ?? null,
     );
 }
 
@@ -1118,6 +1328,12 @@ function transactionStatement(
       transaction.isParent ? 1 : 0,
       transaction.isChild ? 1 : 0,
       transaction.tombstone ? 1 : 0,
+      transaction.parentId ?? null,
+      transaction.cleared === undefined ? 1 : transaction.cleared ? 1 : 0,
+      transaction.pending ? 1 : 0,
+      transaction.reconciled ? 1 : 0,
+      transaction.schedule ?? null,
+      transaction.rawSyncedData ?? null,
     );
 }
 
@@ -1134,6 +1350,31 @@ function transactionUpdateStatement(
   addUpdate(assignments, values, 'description', transaction.description);
   addUpdate(assignments, values, 'notes', transaction.notes);
   addUpdate(assignments, values, 'date', transaction.date);
+  addUpdate(assignments, values, 'parent_id', transaction.parentId);
+  addUpdate(
+    assignments,
+    values,
+    'cleared',
+    transaction.cleared === undefined ? undefined : transaction.cleared ? 1 : 0,
+  );
+  addUpdate(
+    assignments,
+    values,
+    'pending',
+    transaction.pending === undefined ? undefined : transaction.pending ? 1 : 0,
+  );
+  addUpdate(
+    assignments,
+    values,
+    'reconciled',
+    transaction.reconciled === undefined
+      ? undefined
+      : transaction.reconciled
+        ? 1
+        : 0,
+  );
+  addUpdate(assignments, values, 'schedule', transaction.schedule);
+  addUpdate(assignments, values, 'raw_synced_data', transaction.rawSyncedData);
   addUpdate(
     assignments,
     values,
@@ -1167,8 +1408,26 @@ function stagingTableFor(table: BudgetImportTable): string {
     case 'transactions':
       return 'budget_import_transactions';
     default:
+      if (isAdditionalBudgetTable(table)) {
+        return 'budget_import_records';
+      }
       throw new Error('Import table is not supported');
   }
+}
+
+function isAdditionalBudgetTable(
+  table: BudgetImportTable,
+): table is AdditionalBudgetTable {
+  return (ADDITIONAL_BUDGET_TABLES as readonly string[]).includes(table);
+}
+
+function recordKey(row: BudgetRecord): string {
+  for (const key of ['id', 'schedule_id']) {
+    if (typeof row[key] === 'string' && row[key].length > 0) {
+      return row[key] as string;
+    }
+  }
+  return JSON.stringify(row, Object.keys(row).sort());
 }
 
 function placeholders(count: number): string {
@@ -1193,10 +1452,15 @@ function columnsForTable(table: string): string[] {
       'offbudget',
       'closed',
       'tombstone',
+      'account_sync_source',
+      'last_reconciled',
+      'last_sync',
+      'bank_sync_status',
+      'account_group_id',
     ];
   }
   if (table.endsWith('category_groups')) {
-    return ['id', 'name', 'is_income', 'sort_order', 'tombstone'];
+    return ['id', 'name', 'is_income', 'sort_order', 'tombstone', 'hidden'];
   }
   if (table.endsWith('categories')) {
     return [
@@ -1206,6 +1470,10 @@ function columnsForTable(table: string): string[] {
       'category_group_id',
       'sort_order',
       'tombstone',
+      'hidden',
+      'goal_def',
+      'cleanup_def',
+      'template_settings',
     ];
   }
   if (table.endsWith('payees')) {
@@ -1216,6 +1484,7 @@ function columnsForTable(table: string): string[] {
       'favorite',
       'learn_categories',
       'tombstone',
+      'category',
     ];
   }
   return [
@@ -1238,6 +1507,12 @@ function columnsForTable(table: string): string[] {
     'is_parent',
     'is_child',
     'tombstone',
+    'parent_id',
+    'cleared',
+    'pending',
+    'reconciled',
+    'schedule',
+    'raw_synced_data',
   ];
 }
 
@@ -1304,6 +1579,11 @@ function toAccountImport(row: BudgetAccountRow): BudgetAccountImport {
     offbudget: row.offbudget === 1,
     closed: row.closed === 1,
     tombstone: row.tombstone === 1,
+    accountSyncSource: row.account_sync_source,
+    lastReconciled: row.last_reconciled,
+    lastSync: row.last_sync,
+    bankSyncStatus: row.bank_sync_status,
+    accountGroupId: row.account_group_id,
   };
 }
 
@@ -1316,6 +1596,7 @@ function toCategoryGroupImport(
     isIncome: row.is_income === 1,
     sortOrder: row.sort_order,
     tombstone: row.tombstone === 1,
+    hidden: row.hidden === 1,
   };
 }
 
@@ -1327,6 +1608,10 @@ function toCategoryImport(row: BudgetCategoryRow): BudgetCategoryImport {
     categoryGroupId: row.category_group_id,
     sortOrder: row.sort_order,
     tombstone: row.tombstone === 1,
+    hidden: row.hidden === 1,
+    goalDef: row.goal_def,
+    cleanupDef: row.cleanup_def,
+    templateSettings: row.template_settings,
   };
 }
 
@@ -1338,6 +1623,7 @@ function toPayeeImport(row: BudgetPayeeRow): BudgetPayeeImport {
     favorite: row.favorite === 1,
     learnCategories: row.learn_categories === 1,
     tombstone: row.tombstone === 1,
+    category: row.category,
   };
 }
 
@@ -1356,7 +1642,29 @@ function toTransactionImport(
     sortOrder: row.sort_order,
     isParent: row.is_parent === 1,
     isChild: row.is_child === 1,
+    parentId: row.parent_id,
+    cleared: row.cleared === 1,
+    pending: row.pending === 1,
+    reconciled: row.reconciled === 1,
+    schedule: row.schedule,
+    rawSyncedData: row.raw_synced_data,
   };
+}
+
+function recordsToTables(
+  records: BudgetRecordRow[],
+): Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> {
+  const tables: Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> =
+    Object.fromEntries(
+      ADDITIONAL_BUDGET_TABLES.map(table => [table, []]),
+    ) as Partial<Record<AdditionalBudgetTable, BudgetRecord[]>>;
+  for (const record of records) {
+    const rows = tables[record.table_name] ?? [];
+    const row = JSON.parse(record.row_json) as BudgetRecord;
+    rows.push(row);
+    tables[record.table_name] = rows;
+  }
+  return tables;
 }
 
 function toTransaction(row: TransactionRow): BudgetTransaction {

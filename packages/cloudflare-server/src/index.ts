@@ -1,4 +1,7 @@
-import { D1BudgetRepository } from './budget-repository';
+import {
+  ADDITIONAL_BUDGET_TABLES,
+  D1BudgetRepository,
+} from './budget-repository';
 import type {
   BudgetEntityChanges,
   BudgetImportTable,
@@ -235,6 +238,7 @@ function parseImportRequest(value: unknown): {
     'categories',
     'payees',
     'transactions',
+    ...ADDITIONAL_BUDGET_TABLES,
   ];
   if (!tables.includes(request.table as BudgetImportTable)) {
     throw new Error('Import table is not supported');

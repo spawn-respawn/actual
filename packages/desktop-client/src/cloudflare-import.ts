@@ -5,6 +5,30 @@ type SourceRow = Record<string, unknown>;
 
 const IMPORT_BATCH_SIZE = 90;
 const TOKEN_STORAGE_KEY = 'actual-cloudflare-token';
+const ADDITIONAL_BUDGET_TABLES = [
+  'created_budgets',
+  'banks',
+  'account_groups',
+  'category_mapping',
+  'payee_mapping',
+  'payee_locations',
+  'pending_transactions',
+  'zero_budget_months',
+  'zero_budgets',
+  'reflect_budgets',
+  'notes',
+  'rules',
+  'schedules',
+  'schedules_next_date',
+  'schedules_json_paths',
+  'preferences',
+  'transaction_filters',
+  'custom_reports',
+  'dashboard_pages',
+  'dashboard',
+  'cleanup_groups',
+  'tags',
+] as const;
 
 export async function importCurrentBudgetToCloudflare(
   promptForToken: (message: string) => string | null,
@@ -43,6 +67,12 @@ export async function importCurrentBudgetToCloudflare(
       name: 'transactions',
       rows: (await queryTable('transactions')).map(toTransaction),
     },
+    ...(await Promise.all(
+      ADDITIONAL_BUDGET_TABLES.map(async name => ({
+        name,
+        rows: await queryTable(name),
+      })),
+    )),
   ];
 
   let replace = true;
@@ -84,7 +114,16 @@ export async function importCurrentBudgetToCloudflare(
     payees: tables[3].rows.length,
     transactions: tables[4].rows.length,
   };
-  if (JSON.stringify(result.counts) !== JSON.stringify(expectedCounts)) {
+  const expectedTableCounts = Object.fromEntries(
+    tables
+      .slice(5)
+      .filter(table => table.rows.length > 0)
+      .map(table => [table.name, table.rows.length]),
+  );
+  if (
+    JSON.stringify(result.counts) !==
+    JSON.stringify({ ...expectedCounts, tables: expectedTableCounts })
+  ) {
     throw new Error('Cloudflare import verification failed');
   }
 
@@ -163,6 +202,7 @@ export async function hydrateBudgetFromCloudflare(): Promise<boolean> {
       categories: snapshot.categories.map(toLocalCategory),
       payees: snapshot.payees.map(toLocalPayee),
       transactions: snapshot.transactions.map(toLocalTransaction),
+      tables: snapshot.tables,
     });
     return true;
   } catch (error) {
@@ -187,6 +227,7 @@ type CloudflareBudgetSnapshot = {
   categories: SourceRow[];
   payees: SourceRow[];
   transactions: SourceRow[];
+  tables: Record<string, SourceRow[]>;
 };
 
 type CloudflareEntityChanges = {
@@ -487,6 +528,11 @@ function toAccount(row: SourceRow) {
     offbudget: booleanValue(row.offbudget),
     closed: booleanValue(row.closed),
     tombstone: booleanValue(row.tombstone),
+    accountSyncSource: stringValue(row.account_sync_source),
+    lastReconciled: stringValue(row.last_reconciled),
+    lastSync: stringValue(row.last_sync),
+    bankSyncStatus: stringValue(row.bank_sync_status),
+    accountGroupId: stringValue(row.account_group_id),
   };
 }
 
@@ -497,6 +543,7 @@ function toCategoryGroup(row: SourceRow) {
     isIncome: booleanValue(row.is_income),
     sortOrder: numberValue(row.sort_order),
     tombstone: booleanValue(row.tombstone),
+    hidden: booleanValue(row.hidden),
   };
 }
 
@@ -508,6 +555,10 @@ function toCategory(row: SourceRow) {
     categoryGroupId: stringValue(row.cat_group),
     sortOrder: numberValue(row.sort_order),
     tombstone: booleanValue(row.tombstone),
+    hidden: booleanValue(row.hidden),
+    goalDef: stringValue(row.goal_def),
+    cleanupDef: stringValue(row.cleanup_def),
+    templateSettings: stringValue(row.template_settings),
   };
 }
 
@@ -519,6 +570,7 @@ function toPayee(row: SourceRow) {
     favorite: booleanValue(row.favorite),
     learnCategories: booleanValue(row.learn_categories),
     tombstone: booleanValue(row.tombstone),
+    category: stringValue(row.category),
   };
 }
 
@@ -530,6 +582,15 @@ function toAccountUpdate(row: SourceRow) {
     closed: optionalBoolean(row, 'closed'),
     sortOrder: optionalNumber(row, 'sort_order', 'sortOrder'),
     tombstone: optionalBoolean(row, 'tombstone'),
+    accountSyncSource: optionalString(
+      row,
+      'account_sync_source',
+      'accountSyncSource',
+    ),
+    lastReconciled: optionalString(row, 'last_reconciled', 'lastReconciled'),
+    lastSync: optionalString(row, 'last_sync', 'lastSync'),
+    bankSyncStatus: optionalString(row, 'bank_sync_status', 'bankSyncStatus'),
+    accountGroupId: optionalString(row, 'account_group_id', 'accountGroupId'),
   };
 }
 
@@ -541,6 +602,14 @@ function toCategoryUpdate(row: SourceRow) {
     categoryGroupId: optionalString(row, 'cat_group', 'group'),
     sortOrder: optionalNumber(row, 'sort_order', 'sortOrder'),
     tombstone: optionalBoolean(row, 'tombstone'),
+    hidden: optionalBoolean(row, 'hidden'),
+    goalDef: optionalString(row, 'goal_def', 'goalDef'),
+    cleanupDef: optionalString(row, 'cleanup_def', 'cleanupDef'),
+    templateSettings: optionalString(
+      row,
+      'template_settings',
+      'templateSettings',
+    ),
   };
 }
 
@@ -551,6 +620,7 @@ function toCategoryGroupUpdate(row: SourceRow) {
     isIncome: optionalBoolean(row, 'is_income', 'isIncome'),
     sortOrder: optionalNumber(row, 'sort_order', 'sortOrder'),
     tombstone: optionalBoolean(row, 'tombstone'),
+    hidden: optionalBoolean(row, 'hidden'),
   };
 }
 
@@ -570,6 +640,7 @@ function toPayeeUpdate(row: SourceRow) {
       'learnCategories',
     ),
     tombstone: optionalBoolean(row, 'tombstone'),
+    category: optionalString(row, 'category'),
   };
 }
 
@@ -577,7 +648,7 @@ function toTransaction(row: SourceRow) {
   return {
     id: stringValue(row.id),
     accountId: stringValue(row.acct ?? row.account),
-    payeeId: stringValue(row.payee_id ?? row.payee),
+    payeeId: stringValue(row.payee_id ?? row.payee ?? row.description),
     categoryId: stringValue(row.categoryId ?? row.category),
     amount: numberValue(row.amount) ?? 0,
     description: stringValue(row.description),
@@ -596,6 +667,12 @@ function toTransaction(row: SourceRow) {
     sortOrder: numberValue(row.sort_order),
     isParent: booleanValue(row.isParent ?? row.is_parent),
     isChild: booleanValue(row.isChild ?? row.is_child),
+    parentId: stringValue(row.parent_id),
+    cleared: booleanValue(row.cleared),
+    pending: booleanValue(row.pending),
+    reconciled: booleanValue(row.reconciled),
+    schedule: stringValue(row.schedule),
+    rawSyncedData: stringValue(row.raw_synced_data),
   };
 }
 
@@ -606,9 +683,16 @@ function toTransactionPatch(row: SourceRow) {
     payeeId: stringValue(row.payee_id ?? row.payee),
     categoryId: stringValue(row.categoryId ?? row.category),
     amount: numberValue(row.amount) ?? 0,
+    description: stringValue(row.description),
     notes: stringValue(row.notes),
     date: dateValue(row.date),
     tombstone: booleanValue(row.tombstone),
+    parentId: stringValue(row.parent_id),
+    cleared: booleanValue(row.cleared),
+    pending: booleanValue(row.pending),
+    reconciled: booleanValue(row.reconciled),
+    schedule: stringValue(row.schedule),
+    rawSyncedData: stringValue(row.raw_synced_data),
   };
 }
 
@@ -629,6 +713,11 @@ function toLocalAccount(row: SourceRow) {
     offbudget: booleanValue(row.offbudget) ? 1 : 0,
     closed: booleanValue(row.closed) ? 1 : 0,
     tombstone: booleanValue(row.tombstone) ? 1 : 0,
+    account_sync_source: stringValue(row.accountSyncSource),
+    last_reconciled: stringValue(row.lastReconciled),
+    last_sync: stringValue(row.lastSync),
+    bank_sync_status: stringValue(row.bankSyncStatus),
+    account_group_id: stringValue(row.accountGroupId),
   };
 }
 
@@ -639,6 +728,7 @@ function toLocalCategoryGroup(row: SourceRow) {
     is_income: booleanValue(row.isIncome) ? 1 : 0,
     sort_order: numberValue(row.sortOrder),
     tombstone: booleanValue(row.tombstone) ? 1 : 0,
+    hidden: booleanValue(row.hidden) ? 1 : 0,
   };
 }
 
@@ -650,6 +740,10 @@ function toLocalCategory(row: SourceRow) {
     cat_group: stringValue(row.categoryGroupId),
     sort_order: numberValue(row.sortOrder),
     tombstone: booleanValue(row.tombstone) ? 1 : 0,
+    hidden: booleanValue(row.hidden) ? 1 : 0,
+    goal_def: stringValue(row.goalDef),
+    cleanup_def: stringValue(row.cleanupDef),
+    template_settings: stringValue(row.templateSettings),
   };
 }
 
@@ -661,6 +755,7 @@ function toLocalPayee(row: SourceRow) {
     favorite: booleanValue(row.favorite) ? 1 : 0,
     learn_categories: booleanValue(row.learnCategories) ? 1 : 0,
     tombstone: booleanValue(row.tombstone) ? 1 : 0,
+    category: stringValue(row.category),
   };
 }
 
@@ -668,19 +763,25 @@ function toLocalTransaction(row: SourceRow) {
   return {
     id: requiredString(row.id),
     acct: requiredString(row.accountId),
-    payee: stringValue(row.payeeId),
     category: stringValue(row.categoryId),
     amount: numberValue(row.amount) ?? 0,
+    description: stringValue(row.payeeId),
     notes: stringValue(row.notes),
-    date: dateString(row.date),
+    date: dateValue(row.date),
     imported_id: stringValue(row.financialId),
-    imported_payee: stringValue(row.importedDescription),
+    imported_description: stringValue(row.importedDescription),
     starting_balance_flag: booleanValue(row.startingBalanceFlag) ? 1 : 0,
-    transfer_id: stringValue(row.transferredId),
+    transferred_id: stringValue(row.transferredId),
     sort_order: numberValue(row.sortOrder),
     is_parent: booleanValue(row.isParent) ? 1 : 0,
     is_child: booleanValue(row.isChild) ? 1 : 0,
     tombstone: booleanValue(row.tombstone) ? 1 : 0,
+    parent_id: stringValue(row.parentId),
+    cleared: booleanValue(row.cleared) ? 1 : 0,
+    pending: booleanValue(row.pending) ? 1 : 0,
+    reconciled: booleanValue(row.reconciled) ? 1 : 0,
+    schedule: stringValue(row.schedule),
+    raw_synced_data: stringValue(row.rawSyncedData),
   };
 }
 
@@ -704,15 +805,6 @@ function dateValue(value: unknown): number | null {
     return Number(value.replaceAll('-', ''));
   }
   return numberValue(value);
-}
-
-function dateString(value: unknown): string | null {
-  const date = dateValue(value);
-  if (date === null) {
-    return null;
-  }
-  const valueString = String(date);
-  return `${valueString.slice(0, 4)}-${valueString.slice(4, 6)}-${valueString.slice(6, 8)}`;
 }
 
 function requiredString(value: unknown): string {
