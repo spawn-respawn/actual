@@ -21,6 +21,7 @@ import * as prefs from '#server/prefs';
 import { getServer } from '#server/server-config';
 import * as sheet from '#server/sheet';
 import {
+  batchMessages,
   clearFullSyncTimeout,
   initialFullSync,
   setSyncingMode,
@@ -64,6 +65,7 @@ export type BudgetFileHandlers = {
   'duplicate-budget': typeof duplicateBudget;
   'create-budget': typeof createBudget;
   'import-budget': typeof importBudget;
+  'budget-hydrate': typeof hydrateBudget;
   'export-budget': typeof exportBudget;
   'upload-file-web': typeof uploadFileWeb;
   'backups-get': typeof getBackups;
@@ -88,6 +90,7 @@ app.method('delete-budget', deleteBudget);
 app.method('duplicate-budget', duplicateBudget);
 app.method('create-budget', createBudget);
 app.method('import-budget', importBudget);
+app.method('budget-hydrate', hydrateBudget);
 app.method('export-budget', exportBudget);
 app.method('upload-file-web', uploadFileWeb);
 app.method('backups-get', getBackups);
@@ -463,6 +466,47 @@ async function createBudget({
   }
 
   return {};
+}
+
+async function hydrateBudget({
+  accounts,
+  categoryGroups,
+  categories,
+  payees,
+  transactions,
+}: {
+  accounts: Record<string, unknown>[];
+  categoryGroups: Record<string, unknown>[];
+  categories: Record<string, unknown>[];
+  payees: Record<string, unknown>[];
+  transactions: Record<string, unknown>[];
+}) {
+  const tables = [
+    { name: 'accounts', rows: accounts },
+    { name: 'category_groups', rows: categoryGroups },
+    { name: 'categories', rows: categories },
+    { name: 'payees', rows: payees },
+    { name: 'transactions', rows: transactions },
+  ];
+
+  await batchMessages(async () => {
+    for (const { name, rows } of tables) {
+      const remoteIds = new Set(rows.map(row => row.id));
+      const localRows = await db.all<{ id: string }>(`SELECT id FROM ${name}`);
+
+      await Promise.all(
+        rows
+          .map(row => db.insert(name, row))
+          .concat(
+            localRows
+              .filter(row => !remoteIds.has(row.id))
+              .map(row => db.delete_(name, row.id)),
+          ),
+      );
+    }
+  });
+
+  return { hydrated: true };
 }
 
 async function importBudget({

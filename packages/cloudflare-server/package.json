@@ -1,0 +1,31 @@
+{
+  "name": "@actual-app/cloudflare-server",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Cloudflare-native Actual server",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build --mode production",
+    "dev": "vite dev",
+    "import:sqlite": "node scripts/import-sqlite-to-d1.mjs",
+    "start": "wrangler dev --config wrangler.jsonc",
+    "deploy": "wrangler deploy --config wrangler.jsonc --env production",
+    "migrations:verify": "node scripts/verify-migration-checksums.mjs && wrangler d1 migrations apply DB --local && wrangler d1 migrations apply DB --local",
+    "test": "vitest --run",
+    "typecheck": "tsgo -b && tsc-strict"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.42.4",
+    "@cloudflare/vitest-pool-workers": "^0.18.0",
+    "@cloudflare/workers-types": "^5.20260710.1",
+    "@typescript/native-preview": "beta",
+    "@vitest/runner": "^4.1.8",
+    "@vitest/snapshot": "^4.1.8",
+    "better-sqlite3": "^12.10.0",
+    "typescript-strict-plugin": "^2.4.4",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.8",
+    "wrangler": "^4.0.0"
+  }
+}

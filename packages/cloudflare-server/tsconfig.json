@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "lib": ["ES2022", "WebWorker"],
+    "noEmit": true,
+    "strict": true,
+    "tsBuildInfoFile": "build/.tsbuildinfo",
+    "types": [
+      "vite/client",
+      "vitest/globals",
+      "@cloudflare/vitest-pool-workers/types",
+      "@cloudflare/workers-types"
+    ],
+    "plugins": [
+      {
+        "name": "typescript-strict-plugin",
+        "paths": ["."]
+      }
+    ]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "vite.config.ts"],
+  "exclude": ["node_modules", "build", "coverage"]
+}

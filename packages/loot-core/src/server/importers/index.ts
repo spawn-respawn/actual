@@ -2,11 +2,15 @@
 import { logger } from '#platform/server/log';
 import { handlers } from '#server/main';
 
-import { importActual } from './actual';
+import { importActual, importActualSqlite } from './actual';
 import * as YNAB4 from './ynab4';
 import * as YNAB5 from './ynab5';
 
-export type ImportableBudgetType = 'ynab4' | 'ynab5' | 'actual';
+export type ImportableBudgetType =
+  | 'ynab4'
+  | 'ynab5'
+  | 'actual'
+  | 'actual-sqlite';
 
 type Importer = {
   parseFile(buffer: Buffer): unknown;
@@ -14,7 +18,10 @@ type Importer = {
   doImport(data: unknown): Promise<void>;
 };
 
-const importers: Record<Exclude<ImportableBudgetType, 'actual'>, Importer> = {
+const importers: Record<
+  Exclude<ImportableBudgetType, 'actual' | 'actual-sqlite'>,
+  Importer
+> = {
   ynab4: YNAB4,
   ynab5: YNAB5,
 };
@@ -26,6 +33,9 @@ export async function handleBudgetImport(
 ) {
   if (type === 'actual') {
     return importActual(filepath, buffer);
+  }
+  if (type === 'actual-sqlite') {
+    return importActualSqlite(filepath, buffer);
   }
   const importer = importers[type];
   try {

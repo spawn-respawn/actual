@@ -17,6 +17,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { setAppState, sync } from '#app/appSlice';
 import { closeBudget, loadBudget } from '#budgetfiles/budgetfilesSlice';
+import { hydrateBudgetFromCloudflare } from '#cloudflare-import';
 import { handleGlobalEvents } from '#global-events';
 import { useIsTestEnv } from '#hooks/useIsTestEnv';
 import { useMetadataPref } from '#hooks/useMetadataPref';
@@ -98,6 +99,13 @@ function AppInner() {
       const budgetId = await send('get-last-opened-backup');
       if (budgetId) {
         await dispatch(loadBudget({ id: budgetId }));
+
+        dispatch(
+          setAppState({
+            loadingText: t('Loading budget data...'),
+          }),
+        );
+        await hydrateBudgetFromCloudflare();
 
         // Check to see if this file has been remotely deleted (but
         // don't block on this in case they are offline or something)

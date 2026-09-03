@@ -34,6 +34,11 @@ type Actual = {
   applyAppUpdate: () => Promise<void>;
   ipcConnect: (callback: (client: IpcClient) => void) => void;
   getServerSocket: () => Promise<Worker | null>;
+  syncMutation?: (
+    name: string,
+    args: unknown,
+    result: unknown,
+  ) => Promise<void>;
   setTheme: (theme: string) => void;
   logToTerminal: (...args: unknown[]) => void;
   onEventFromMain: (

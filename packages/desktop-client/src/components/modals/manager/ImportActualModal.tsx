@@ -10,6 +10,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
 import { importBudget } from '#budgetfiles/budgetfilesSlice';
+import { importCurrentBudgetToCloudflare } from '#cloudflare-import';
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
@@ -35,6 +36,10 @@ export function ImportActualModal() {
         return t(
           'This file is not valid. Please select an unencrypted archive of Actual data.',
         );
+      case 'invalid-sqlite-file':
+        return t(
+          'This file is not a valid Actual database. Select a db.sqlite file from an Actual budget.',
+        );
       case 'invalid-zip-file':
         return t('This archive is not a valid Actual export file.');
       case 'invalid-metadata-file':
@@ -53,13 +58,21 @@ export function ImportActualModal() {
   async function onImport() {
     const res = await window.Actual.openFileDialog({
       properties: ['openFile'],
-      filters: [{ name: 'actual', extensions: ['zip', 'blob'] }],
+      filters: [
+        { name: 'actual', extensions: ['zip', 'blob', 'sqlite', 'db'] },
+      ],
     });
     if (res) {
       setImporting(true);
       setError(null);
       try {
-        await dispatch(importBudget({ filepath: res[0], type: 'actual' }));
+        const type = /\.(sqlite|db)$/i.test(res[0])
+          ? 'actual-sqlite'
+          : 'actual';
+        await dispatch(importBudget({ filepath: res[0], type }));
+        await importCurrentBudgetToCloudflare(message =>
+          window.prompt(message),
+        );
         void navigate('/budget');
       } catch (err) {
         setError(err.message);
@@ -88,16 +101,16 @@ export function ImportActualModal() {
               <Paragraph>
                 <Trans>
                   You can import data from another Actual account or instance.
-                  First export your data from a different account, and it will
-                  give you a compressed file. This file is a simple zip file
-                  that contains the <code>db.sqlite</code> and{' '}
-                  <code>metadata.json</code> files.
+                  First export your data from a different account or copy a
+                  budget database. You can select either the compressed export
+                  or its raw <code>db.sqlite</code> file.
                 </Trans>
               </Paragraph>
 
               <Paragraph>
                 <Trans>
-                  Select one of these compressed files and import it here.
+                  The raw database is copied into a new local budget, so your
+                  source file is not modified.
                 </Trans>
               </Paragraph>
 

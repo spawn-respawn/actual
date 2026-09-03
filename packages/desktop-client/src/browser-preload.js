@@ -6,6 +6,7 @@ import { registerSW } from 'virtual:pwa-register';
 import packageJson from '../package.json';
 
 import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
+import { syncMutation } from './cloudflare-import';
 
 const backendWorkerUrl = new URL('./browser-server.js', import.meta.url);
 
@@ -259,6 +260,8 @@ global.Actual = {
   getServerSocket: async () => {
     return worker;
   },
+
+  syncMutation,
 
   setTheme: theme => {
     window.__actionsForMenu.saveGlobalPrefs({ prefs: { theme } });
