@@ -1,7 +1,9 @@
-import type BabelTemplate from '@babel/template';
-import type { NodePath } from '@babel/traverse';
-import type * as BabelTypes from '@babel/types';
 import type { Attribute, Options } from '@svgr/babel-plugin-add-jsx-attribute';
+import type {
+  NodePath,
+  template as BabelTemplate,
+  types as BabelTypes,
+} from 'babel8';
 
 type PluginAPI = {
   types: typeof BabelTypes;
