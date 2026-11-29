@@ -1,0 +1,114 @@
+---
+import type { readLedger } from '../src/ledger';
+
+interface Props {
+  entries: Awaited<ReturnType<typeof readLedger>>['entries'];
+  showAccount: boolean;
+  search: string;
+  page: number;
+  hasNext: boolean;
+  href: (search: string, page?: number) => string;
+  money: (cents: number) => string;
+  editHref: (id: string) => string;
+  editId: string | null;
+  returnHref: string;
+}
+const { entries, showAccount, search, page, hasNext, href, money, editHref, editId, returnHref } = Astro.props;
+const dateLabel = (date: number | null) =>
+  date ? String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$2/$3/$1') : '';
+---
+{entries.length > 0 ? (
+  <div data-register>
+  {entries.some(entry => entry.editable) && (
+    <form id="register-selection" class="register-selection" method="post" action={returnHref}>
+      <input type="hidden" name="action" value="set-cleared" />
+      <output data-selection-count aria-live="polite">Select transactions</output>
+      <button name="cleared" value="1">Mark selected as cleared</button>
+      <button name="cleared" value="0">Mark selected as uncleared</button>
+    </form>
+  )}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Transactions">
+    <table data-transaction-table>
+      <caption class="sr-only">Transactions</caption>
+      <thead><tr>
+        <th scope="col" class="selection-cell">
+          <span class="sr-only">Select</span>
+          {entries.some(entry => entry.editable) && (
+            <input type="checkbox" data-select-all aria-label="Select editable transactions on this page" hidden />
+          )}
+        </th>
+        <th scope="col">Date</th>
+        {showAccount && <th scope="col">Account</th>}
+        <th scope="col">Payee</th><th scope="col">Notes</th><th scope="col">Category</th>
+        <th scope="col" class="amount">Payment</th><th scope="col" class="amount">Deposit</th>
+        <th scope="col" class="cleared">Cleared</th>
+      </tr></thead>
+      <tbody>
+        {entries.map(entry => (
+          <Fragment>
+          <tr data-transaction-row class:list={[{ 'editing-row': entry.id === editId }]}>
+            <td class="selection-cell">
+              {entry.editable ? (
+                <input type="checkbox" name="id" value={entry.id} form="register-selection"
+                  data-select-entry aria-label={`Select transaction on ${dateLabel(entry.date) || 'an unknown date'}`} />
+              ) : (
+                <input type="checkbox" disabled aria-label="Protected transaction" title="This transaction can’t be changed in bulk" />
+              )}
+            </td>
+            <td class="date">{entry.editable ? (
+              <a class="date-edit" href={editHref(entry.id)} aria-label={`Edit transaction on ${dateLabel(entry.date) || 'an unknown date'}`}>
+                {dateLabel(entry.date) || 'Edit'}
+              </a>
+            ) : dateLabel(entry.date)}</td>
+            {showAccount && <td>{entry.account}</td>}
+            <td>{entry.opening ? 'Starting Balance' : entry.payee}</td>
+            <td class="notes">{entry.notes}</td>
+            <td>{entry.category}</td>
+            <td class="amount">{entry.amount < 0 ? money(-entry.amount) : ''}</td>
+            <td class="amount">{entry.amount >= 0 ? money(entry.amount) : ''}</td>
+            <td class="cleared">
+              {entry.editable ? (
+                <form class="clear-entry" method="post" action={returnHref}>
+                  <input type="hidden" name="action" value="set-cleared" />
+                  <input type="hidden" name="id" value={entry.id} />
+                  <button type="submit" name="cleared" value={entry.cleared ? '0' : '1'}
+                    aria-label={entry.cleared ? 'Mark as uncleared' : 'Mark as cleared'} aria-pressed={!!entry.cleared}>
+                    {entry.cleared ? (
+                      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.25" fill="currentColor" />
+                        <path d="m5 8 2 2 4-4" stroke="var(--color-tableBackground)" stroke-width="1.4" />
+                      </svg>
+                    ) : <span class="uncleared" aria-hidden="true"></span>}
+                  </button>
+                </form>
+              ) : entry.cleared ? (
+                <span role="img" aria-label={entry.reconciled ? 'Reconciled' : 'Cleared'}>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6.25" fill="currentColor" />
+                    <path d="m5 8 2 2 4-4" stroke="var(--color-tableBackground)" stroke-width="1.4" />
+                  </svg>
+                </span>
+              ) : <span class="uncleared" aria-label="Uncleared" role="img"></span>}
+            </td>
+          </tr>
+          {entry.id === editId && (
+            <tr class="inline-editor"><td colspan={showAccount ? 9 : 8}><slot /></td></tr>
+          )}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
+    <p class="sr-only" data-keyboard-help hidden>Use arrow keys to move between cells. Enter opens the row editor. Use Space in the selection column to select a transaction.</p>
+  </div>
+  </div>
+) : <p class="empty">{search ? 'No transactions match your search.' : 'No transactions yet.'}</p>}
+{(page > 1 || hasNext) && (
+  <nav class="register-pages" aria-label="Transaction pages">
+    {page > 1 && <a href={href(search, page - 1)}>Previous</a>}
+    <span>Page {page}</span>
+    {hasNext && <a href={href(search, page + 1)}>Next</a>}
+  </nav>
+)}
+<script>
+  import './register-controls';
+</script>

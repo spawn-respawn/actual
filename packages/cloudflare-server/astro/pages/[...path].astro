@@ -1,0 +1,351 @@
+---
+import Layout from '../Layout.astro';
+import Register from '../Register.astro';
+import EntryForm from '../EntryForm.astro';
+import BudgetGrid from '../BudgetGrid.astro';
+import { parseAllocationEdit, setBudgetAllocation } from '#server/budget-allocation';
+import { moveBudgetMoney, parseBudgetMove } from '#server/budget-move';
+import { parseBudgetMonth, readBudgetMonths } from '../../src/budget-month';
+import { bindings } from '../bindings';
+import { ownerConfigured, ownerDigest, sessionCookie } from '../owner-session';
+import { addLedgerEntry, createLedgerAccount, parseAmount, readEditableEntry, readEntryOptions, readLedger, setEntriesCleared, updateLedgerEntry } from '../../src/ledger';
+
+const { DB, SINGLE_USER_TOKEN } = bindings;
+const configured = ownerConfigured(bindings) && DB && SINGLE_USER_TOKEN;
+const cookieOptions = {
+  path: '/',
+  httpOnly: true,
+  secure: Astro.url.protocol === 'https:',
+  sameSite: 'strict' as const,
+};
+const theme = Astro.cookies.get('actual-d1-theme')?.value ?? 'light';
+const ownerSession = configured ? await ownerDigest(configured) : null;
+const signedIn = !!ownerSession && Astro.cookies.get(sessionCookie)?.value === ownerSession;
+const today = new Date().toISOString().slice(0, 10);
+const [section, segment, ...extra] = (Astro.params.path ?? '').replace(/\/$/, '').split('/');
+const isBudget = section === 'budget';
+const currentMonth = today.slice(0, 7);
+const size = Astro.url.searchParams.get('months');
+const monthCount = size === '3' ? 3 : size === '2' ? 2 : 1;
+const monthSuffix = monthCount > 1 ? `?months=${monthCount}` : '';
+const budgetPath = (month: string) => `/budget/${month}${monthSuffix}`;
+const accountsPath = (id: string | null) => id ? `/accounts/${encodeURIComponent(id)}` : '/accounts';
+if (!section || (isBudget && !segment)) {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  const legacyAccount = params.get('account');
+  const method = Astro.request.method;
+  const status = method === 'GET' || method === 'HEAD' ? 302 : 307;
+  if (!section && params.get('view') !== 'budget' &&
+    (legacyAccount || ['q', 'page', 'entry', 'edit'].some(key => params.has(key)))) {
+    params.delete('account');
+    return Astro.redirect(accountsPath(legacyAccount) + (params.size ? `?${params}` : ''), status);
+  }
+  const requested = params.get('month');
+  return Astro.redirect(budgetPath(requested && parseBudgetMonth(requested) ? requested : currentMonth), status);
+}
+if (extra.length || (!isBudget && section !== 'accounts') ||
+    (isBudget && !parseBudgetMonth(segment ?? null))) {
+  return new Response('Not found', { status: 404 });
+}
+const month = isBudget && segment ? segment : currentMonth;
+const selectedId = section === 'accounts' ? segment ?? null : null;
+const accountPath = accountsPath(selectedId);
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const requestedPage = Number(Astro.url.searchParams.get('page'));
+const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100000 ? requestedPage : 1;
+const href = (query = '', pageNumber = 1) => {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (pageNumber > 1) params.set('page', String(pageNumber));
+  return params.size ? `${accountPath}?${params}` : accountPath;
+};
+const currentPage = isBudget ? budgetPath(month) : href(search, page);
+const allocationCategory = isBudget ? Astro.url.searchParams.get('allocation') : null;
+const monthDates = Array.from({ length: monthCount }, (_, offset) => {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date;
+}).filter(date => date.getUTCFullYear() <= 9999);
+const allocationMonth = Astro.url.searchParams.get('allocationMonth') ?? month;
+const editableMonth = monthDates.some(date => date.toISOString().slice(0, 7) === allocationMonth)
+  ? allocationMonth : null;
+let allocationError = '';
+let allocationDraft: string | undefined;
+let moveDraft: { month: string; from: string; to: string; amount: string; action: string } | undefined;
+let moveError = '';
+const showEntry = Astro.url.searchParams.get('entry') === 'new';
+const editId = Astro.url.searchParams.get('edit');
+const editHref = (id: string) => `${currentPage}${currentPage.includes('?') ? '&' : '?'}edit=${encodeURIComponent(id)}`;
+let registerError = '';
+let entryError = '';
+let entry = { date: today, account: selectedId ?? '', payee: '', category: '', notes: '', payment: '', deposit: '', cleared: false };
+let error = '';
+let accountName = '';
+let opening = '0.00';
+let offBudget = false;
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Content-Type-Options', 'nosniff');
+Astro.response.headers.set('Referrer-Policy', 'same-origin');
+if (!configured) {
+  Astro.response.status = 503;
+  error = 'Apply the local D1 migrations and configure the owner token before opening the ledger.';
+} else if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  if (action === 'sign-in') {
+    const token = form.get('token');
+    if (typeof token === 'string' && await ownerDigest(token) === ownerSession && ownerSession) {
+      Astro.cookies.set(sessionCookie, ownerSession, { ...cookieOptions, maxAge: 60 * 60 * 12 });
+      return Astro.redirect(currentPage, 303);
+    }
+    Astro.response.status = 401;
+    error = 'That token does not match. Try again.';
+  } else if (!signedIn) {
+    Astro.response.status = 401;
+    error = 'Sign in to make changes.';
+  } else if (action === 'sign-out') {
+    Astro.cookies.delete(sessionCookie, cookieOptions);
+    return Astro.redirect('/', 303);
+  } else if (action === 'theme') {
+    const choice = form.get('theme');
+    if (choice === 'light' || choice === 'dark' || choice === 'midnight') {
+      Astro.cookies.set('actual-d1-theme', choice, { ...cookieOptions, maxAge: 60 * 60 * 24 * 365 });
+      return Astro.redirect(currentPage, 303);
+    }
+  } else if (isBudget && action === 'move-money') {
+    const field = (name: string, maxLength: number) => {
+      const value = form.get(name);
+      return typeof value === 'string' ? value.slice(0, maxLength) : '';
+    };
+    moveDraft = { month: field('month', 32), from: field('from', 256), to: field('to', 256), amount: field('amount', 32), action: field('operation', 32) };
+    const amount = form.get('amount');
+    const input = parseBudgetMove({
+      month: form.get('month'), from: form.get('from'), to: form.get('to'),
+      action: form.get('operation') ?? undefined,
+      amount: typeof amount === 'string' && !amount.trim() ? undefined : parseAmount(amount),
+    });
+    if (!input || !monthDates.some(date => date.toISOString().slice(0, 7) === input.month)) {
+      Astro.response.status = 400;
+      moveError = 'Choose different sources and destinations. Enter a positive amount with up to two decimal places, or leave it blank to cover as much as possible.';
+    } else if (await moveBudgetMoney(DB, input)) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      moveError = 'No money was moved. Check the available funds and current balances, then try again.';
+    }
+  } else if (isBudget && action === 'set-allocation') {
+    const draft = form.get('amount');
+    allocationDraft = typeof draft === 'string' ? draft.slice(0, 32) : '';
+    const input = parseAllocationEdit({
+      month: editableMonth, category: allocationCategory, mode: form.get('mode'), amount: parseAmount(draft),
+    });
+    if (!input) {
+      Astro.response.status = 400;
+      allocationError = 'Enter a valid amount with up to two decimal places, such as 125.00.';
+    } else if (await setBudgetAllocation(DB, input)) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      allocationError = 'This category or budget mode changed. Check the current budget before trying again.';
+    }
+  } else if (action === 'set-cleared') {
+    const ids = form.getAll('id');
+    const cleared = form.get('cleared');
+    if (!ids.length) {
+      Astro.response.status = 400;
+      registerError = 'Select at least one transaction.';
+    } else if (ids.length <= 50 && ids.every((id): id is string => typeof id === 'string' && id.length <= 100) &&
+      (cleared === '0' || cleared === '1') &&
+      await setEntriesCleared(DB, ids, selectedId, cleared === '1')) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      registerError = 'One or more selected transactions can no longer be changed. No changes were made.';
+    }
+  } else if (action === 'add-entry' || (action === 'edit-entry' && editId)) {
+    const field = (name: string) => {
+      const value = form.get(name);
+      return typeof value === 'string' ? value.trim() : '';
+    };
+    entry = {
+      date: field('date'), account: selectedId ?? field('account'), payee: field('payee'),
+      category: field('category'), notes: field('notes'), payment: field('payment'),
+      deposit: field('deposit'), cleared: form.has('cleared'),
+    };
+    const date = new Date(entry.date + 'T00:00:00Z');
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === entry.date;
+    const payment = entry.payment ? parseAmount(entry.payment) : 0;
+    const deposit = entry.deposit ? parseAmount(entry.deposit) : 0;
+    if (!validDate || (action === 'add-entry' && !entry.account) || entry.notes.length > 500) {
+      entryError = 'Choose an account and a valid date. Notes can be up to 500 characters.';
+    } else if (payment === null || deposit === null || !((payment > 0 && deposit === 0) || (deposit > 0 && payment === 0))) {
+      entryError = 'Enter a positive amount in either Payment or Deposit, not both.';
+    } else {
+      const input = {
+        ...entry,
+        date: Number(entry.date.replaceAll('-', '')),
+        payee: entry.payee || null,
+        category: entry.category || null,
+        amount: deposit - payment,
+      };
+      const saved = action === 'edit-entry' && editId
+        ? await updateLedgerEntry(DB, editId, input, selectedId)
+        : await addLedgerEntry(DB, input);
+      if (saved) return Astro.redirect(href(), 303);
+      entryError = 'The transaction, account, payee or category is no longer available.';
+    }
+    Astro.response.status = 400;
+  } else if (action === 'create-account') {
+    const nameInput = form.get('name');
+    const openingInput = form.get('opening');
+    accountName = typeof nameInput === 'string' ? nameInput.trim() : '';
+    opening = typeof openingInput === 'string' ? openingInput : '';
+    offBudget = form.has('offbudget');
+    const amount = parseAmount(opening);
+    if (!accountName || accountName.length > 100 || amount === null) {
+      Astro.response.status = 400;
+      error = 'Enter an account name and a valid opening balance, such as 125.00.';
+    } else {
+      const date = Number(new Date().toISOString().slice(0, 10).replaceAll('-', ''));
+      const id = await createLedgerAccount(DB, accountName, amount, date, offBudget);
+      return Astro.redirect(accountsPath(id), 303);
+    }
+  }
+}
+
+const ledger = signedIn && DB ? await readLedger(DB, selectedId, search, page) : null;
+const editRow = ledger?.entries.find(row => row.id === editId && row.editable);
+const editing = signedIn && DB && editId && editRow ? await readEditableEntry(DB, editId, selectedId) : null;
+const entryOptions = signedIn && DB && (showEntry || editing || entryError) ? await readEntryOptions(DB) : null;
+if (editing && !entryError) {
+  entry = {
+    date: editing.date ? String(editing.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '',
+    account: editing.account,
+    payee: editing.payee ?? '',
+    category: editing.category ?? '',
+    notes: editing.notes ?? '',
+    payment: editing.amount < 0 ? (-editing.amount / 100).toFixed(2) : '',
+    deposit: editing.amount >= 0 ? (editing.amount / 100).toFixed(2) : '',
+    cleared: !!editing.cleared,
+  };
+}
+if (ledger && editId && !editing) {
+  Astro.response.status = 404;
+  registerError = 'This transaction is not available to edit in this register view.';
+}
+if (ledger && selectedId && !ledger.account) Astro.response.status = 404;
+const budgets = isBudget && signedIn && DB
+  ? await readBudgetMonths(DB, monthDates.map(date => date.getUTCFullYear() * 100 + date.getUTCMonth() + 1))
+  : [];
+const title = isBudget ? 'Budget' : ledger?.account?.name ?? 'All accounts';
+const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (cents: number) => number.format(cents / 100);
+const total = (accounts: { balance: number }[]) => accounts.reduce((sum, account) => sum + account.balance, 0);
+const groups = ledger ? [
+  { label: 'On budget', accounts: ledger.accounts.filter(a => !a.closed && !a.offbudget) },
+  { label: 'Off budget', accounts: ledger.accounts.filter(a => !a.closed && a.offbudget) },
+  { label: 'Closed', accounts: ledger.accounts.filter(a => a.closed) },
+] : [];
+---
+<Layout title={ledger ? title : 'Sign in'} theme={theme}>
+  {ledger ? (
+    <div class="workspace">
+      <aside class="sidebar">
+        <a class="budget-name" href="/">My Finances</a>
+        <nav aria-label="Budget">
+          <a class="nav-row" href="/budget" aria-current={isBudget ? 'page' : undefined}>Budget</a>
+        </nav>
+        <nav aria-label="Accounts">
+          <a class="nav-row nav-all" href="/accounts" aria-current={selectedId || isBudget ? undefined : 'page'}><span>All accounts</span><span class="amount">{money(total(ledger.accounts.filter(a => !a.closed)))}</span></a>
+          {groups.filter(group => group.accounts.length > 0).map(group => (
+            <section class="account-group" aria-label={group.label}>
+              <h2><span>{group.label}</span><span class="amount">{money(total(group.accounts))}</span></h2>
+              {group.accounts.map(account => (
+                <a class="nav-row" href={accountsPath(account.id)}
+                  aria-current={selectedId === account.id ? 'page' : undefined}>
+                  <span>{account.name}</span><span class="amount">{money(account.balance)}</span>
+                </a>
+              ))}
+            </section>
+          ))}
+        </nav>
+        <div class="sidebar-footer">
+          <form method="post">
+            <input type="hidden" name="action" value="theme" />
+            <label class="sr-only" for="theme">Theme</label>
+            <select id="theme" name="theme">
+              <option value="light" selected={theme === 'light'}>Light</option>
+              <option value="dark" selected={theme === 'dark'}>Dark</option>
+              <option value="midnight" selected={theme === 'midnight'}>Midnight</option>
+            </select>
+            <button type="submit">Apply theme</button>
+          </form>
+          <form method="post"><button name="action" value="sign-out">Sign out</button></form>
+        </div>
+      </aside>
+      {isBudget ? <BudgetGrid budgets={budgets} month={month} monthCount={monthCount} money={money}
+        editing={allocationCategory} editingMonth={editableMonth} draft={allocationDraft} error={allocationError} moveDraft={moveDraft} moveError={moveError} /> : (
+      <main id="main" class="ledger">
+        <header class="ledger-header">
+          <h1>{title}</h1>
+          <p class:list={['account-total', 'amount', { negative: (ledger.account?.balance ?? 0) < 0 }]} aria-label="Current balance">{money(ledger.account?.balance ?? total(ledger.accounts.filter(a => !a.closed)))}</p>
+          <div class="register-toolbar">
+            {ledger.accounts.some(a => !a.closed) && !ledger.account?.closed && (
+              <a class="register-button" href={`${currentPage}${currentPage.includes('?') ? '&' : '?'}entry=new`}>+ Add New</a>
+            )}
+            <form method="get" class="register-search" role="search" aria-label="Transactions">
+              <label class="sr-only" for="register-search">Search transactions</label>
+              <input id="register-search" type="search" name="q" value={search} placeholder="Search" maxlength="100" />
+              <button type="submit">Search</button>
+              {search && <a href={href()}>Clear</a>}
+            </form>
+          </div>
+        </header>
+        {selectedId && !ledger.account ? (
+          <p class="empty">This account is not available. <a href="/accounts">Back to all accounts</a></p>
+        ) : (
+          <>
+            <details class="add-account" open={!!error}>
+              <summary>Add account</summary>
+              <form class="account-form" method="post">
+                <input type="hidden" name="action" value="create-account" />
+                {error && <p class="error" role="alert">{error}</p>}
+                <label>Account name<input name="name" required maxlength="100" value={accountName} /></label>
+                <label>Opening balance<input name="opening" required inputmode="decimal" maxlength="14" value={opening} /></label>
+                <label class="checkbox"><input type="checkbox" name="offbudget" checked={offBudget} /> Off budget</label>
+                <button class="primary" type="submit">Create account</button>
+              </form>
+            </details>
+            {registerError && <p class="empty error" role="alert">{registerError}</p>}
+            {entryOptions && !editId && (
+              <EntryForm entry={entry} options={entryOptions} accounts={!selectedId ? ledger.accounts.filter(a => !a.closed) : undefined}
+                error={entryError} cancelHref={currentPage} />
+            )}
+            <Register entries={ledger.entries} showAccount={!ledger.account} search={search} page={page}
+              hasNext={ledger.hasNext} href={href} money={money} editHref={editHref}
+              editId={editing ? editId : null} returnHref={currentPage}>
+              {entryOptions && editing && <EntryForm entry={entry} options={entryOptions}
+                error={entryError} cancelHref={currentPage} editing />}
+            </Register>
+          </>
+        )}
+      </main>
+      )}
+    </div>
+  ) : (
+    <main class="sign-in">
+      <h1>Actual</h1>
+      <p>Sign in to open your budget.</p>
+      {error && <p class="error" role="alert">{error}</p>}
+      {configured && (
+        <form method="post">
+          <input type="hidden" name="action" value="sign-in" />
+          <label>Owner token<input type="password" name="token" autocomplete="current-password" required maxlength="512" /></label>
+          <button class="primary" type="submit">Sign in</button>
+        </form>
+      )}
+    </main>
+  )}
+</Layout>

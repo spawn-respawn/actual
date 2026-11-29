@@ -22,6 +22,7 @@ packages/api/e2e/consumer/dist
 packages/api/@types
 packages/api/test-results
 packages/api/playwright-report
+packages/cloudflare-server/.astro/
 packages/cloudflare-server/.wrangler/
 packages/cloudflare-server/dist/
 packages/crdt/dist

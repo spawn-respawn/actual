@@ -3,7 +3,77 @@
 These procedures apply to the single-user Cloudflare MVP. Do not run a remote
 import while the legacy server can still write to the source budget.
 
-## Run locally (D1 only)
+## Run the original Actual UI on Astro (local demo)
+
+From the repository root, build the browser bundle if it is not already built:
+
+```bash
+corepack yarn build:browser
+corepack yarn workspace @actual-app/cloudflare-server run start:spa-demo
+```
+
+Open http://127.0.0.1:4325 and select **Try the demo**. Astro serves the original
+React app and its existing assets, including on a direct visit to `/budget`.
+Requests under `/api/` still go to Astro. This is a local development mode:
+the original UI uses browser SQLite and does not read your imported D1 budget.
+
+## Run the Astro ledger locally (D1 only)
+
+Use the repo's Node version (24.18.1), or Node 22.23.4 or newer. From the
+repository root:
+
+```bash
+corepack yarn workspace @actual-app/cloudflare-server run migrations:local
+corepack yarn workspace @actual-app/cloudflare-server run start:astro
+```
+
+Open http://127.0.0.1:4322 and sign in with `development-token`. Astro uses the
+same local D1 as the importer. If you already imported a budget, no second
+import is needed. The ledger reads accounts and recent transactions directly
+from D1. Creating an account writes its opening balance in the same D1 batch.
+The app serves HTML, theme CSS, a font, and a small register interaction
+script. It does not load React, browser SQLite, or the Node sync server.
+The home page opens the current budget month. Use `/budget/YYYY-MM` for a
+specific month and the calendar controls for one, two, or three months.
+Registers are at `/accounts` and `/accounts/:id`. Select a category’s
+**Budgeted** amount to edit the allocation for that month. In an envelope
+budget, open **Move money** to move funds between expense categories or to
+and from **To Budget**. Choose the cover action to cover an overspent category
+or an overbudgeted month. Leave the amount blank to cover as much as possible.
+Successful moves and covers are appended to **Month notes** in the month summary.
+
+The Astro endpoint `GET /api/budget/month?month=YYYY-MM` returns the same
+read-only projection as JSON, with signed amounts in cents and month notes in `note`. Use a signed-in
+owner cookie or the configured owner token as `Authorization: Bearer …`.
+To set an allocation programmatically, send `PUT /api/budget/allocation` with
+the bearer token and a JSON body such as
+`{"month":"2027-01","category":"category-id","mode":"envelope","amount":12500}`.
+The amount replaces the existing allocation and is expressed in signed cents.
+To move money between envelope categories, send `POST /api/budget/move` with
+the bearer token and a JSON body such as
+`{"month":"2027-01","from":"food-id","to":"clothes-id","amount":500}`.
+Use `"to-budget"` for either endpoint when moving to or from **To Budget**.
+For cover actions, add `"action":"cover"` and omit `amount` to cover as much as
+possible, or pass a positive amount in cents for a partial cover. The API
+returns the amount actually moved. An unavailable move returns `409` without
+changing allocations; none of these actions changes bank transactions.
+These endpoints are on the Astro server, not the separate API Worker.
+
+This is a local single-owner prototype, not a full Actual replacement. Do
+not deploy with the development token. In the register, select a transaction's
+date to edit it in place or click its cleared indicator to toggle its status.
+Use the arrow keys to move through the table, Enter to edit, and Escape to
+cancel. Select individual rows or use the header checkbox to apply a cleared
+status to editable rows on the current page.
+Opening balances, splits, transfers, reconciled and pending transactions, and
+closed-account transactions are not editable here. See the
+[UI parity tracker](ASTRO-UI-PARITY.md) for remaining workflows.
+
+For an isolated write test, initialize a separate database with
+`migrations:local --persist-to /absolute/test/state` and start Astro with
+`ACTUAL_D1_STATE=/absolute/test/state`.
+
+## Run the checkpointed React client locally (D1 only)
 
 From the repository root, apply the migrations and optionally import the
 checked-in test budget into the local database. Import replaces the local D1

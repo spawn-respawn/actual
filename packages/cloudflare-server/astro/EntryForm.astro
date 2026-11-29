@@ -1,0 +1,53 @@
+---
+type Option = { id: string; name: string };
+
+interface Props {
+  entry: {
+    account: string;
+    date: string;
+    payee: string;
+    category: string;
+    notes: string;
+    payment: string;
+    deposit: string;
+    cleared: boolean;
+  };
+  options: { payees: Option[]; categories: Option[] };
+  accounts?: Option[] | undefined;
+  error: string;
+  cancelHref: string;
+  editing?: boolean;
+}
+const { entry, options, accounts, error, cancelHref, editing } = Astro.props;
+---
+<form class="entry-form" method="post" aria-label={editing ? 'Edit transaction' : 'New transaction'}>
+  <input type="hidden" name="action" value={editing ? 'edit-entry' : 'add-entry'} />
+  {error && <p class="error" role="alert">{error}</p>}
+  <label>Date<input type="date" name="date" required value={entry.date} /></label>
+  {accounts && <label>Account<select required name="account">
+    <option value="">Choose an account</option>
+    {accounts.map(account => <option value={account.id} selected={account.id === entry.account}>{account.name}</option>)}
+  </select></label>}
+  <label>Payee<select name="payee">
+    <option value="">No payee</option>
+    {entry.payee && !options.payees.some(option => option.id === entry.payee) && (
+      <option value={entry.payee} selected>Current payee (unavailable)</option>
+    )}
+    {options.payees.map(option => <option value={option.id} selected={entry.payee === option.id}>{option.name}</option>)}
+  </select></label>
+  <label>Notes<input name="notes" maxlength="500" value={entry.notes} /></label>
+  <label>Category<select name="category">
+    <option value="">Uncategorized</option>
+    {entry.category && !options.categories.some(option => option.id === entry.category) && (
+      <option value={entry.category} selected>Current category (unavailable)</option>
+    )}
+    {options.categories.map(option => <option value={option.id} selected={entry.category === option.id}>{option.name}</option>)}
+  </select></label>
+  <label>Payment<input name="payment" inputmode="decimal" maxlength="14" value={entry.payment} /></label>
+  <label>Deposit<input name="deposit" inputmode="decimal" maxlength="14" value={entry.deposit} /></label>
+  <label class="checkbox"><input type="checkbox" name="cleared" checked={entry.cleared} /> Cleared</label>
+  <div class="entry-actions">
+    <button class="primary" type="submit">{editing ? 'Save changes' : 'Save transaction'}</button>
+    <a href={cancelHref}>Cancel</a>
+  </div>
+</form>

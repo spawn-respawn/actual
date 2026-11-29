@@ -1,0 +1,27 @@
+---
+import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+import '../../component-library/src/Themes/palette.css';
+import dark from '../../component-library/src/Themes/dark.css?url';
+import light from '../../component-library/src/Themes/light.css?url';
+import midnight from '../../component-library/src/Themes/midnight.css?url';
+
+import './ledger.css';
+
+interface Props {
+  title: string;
+  theme: string;
+}
+const { title, theme } = Astro.props;
+const themeCss = theme === 'dark' ? dark : theme === 'midnight' ? midnight : light;
+---
+<!doctype html>
+<html lang="en" data-theme={theme}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Actual</title>
+    <link rel="stylesheet" href={themeCss} />
+    <style is:inline set:text={`@font-face{font-family:'Inter Variable';src:url('${inter}') format('woff2');font-style:normal;font-weight:100 900;font-display:swap}`}></style>
+  </head>
+  <body><slot /></body>
+</html>

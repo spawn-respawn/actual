@@ -5,8 +5,16 @@
   "description": "Cloudflare-native Actual server",
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#astro/*": "./astro/*.ts",
+    "#server/*": "./src/*.ts"
+  },
   "scripts": {
     "build": "vite build --mode production",
+    "start:astro": "astro dev --port 4322",
+    "start:spa-demo": "ACTUAL_SPA_DEMO=1 astro dev --port 4325 --ignore-lock",
+    "build:astro": "astro build",
+    "check:astro": "astro check --tsconfig astro/tsconfig.json",
     "dev": "vite dev",
     "import:sqlite": "node scripts/import-sqlite-to-d1.mjs",
     "backup:d1": "node scripts/backup-d1.mjs",
@@ -19,16 +27,21 @@
     "typecheck": "tsgo -b && tsc-strict"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.9",
+    "@astrojs/cloudflare": "^14.4.9",
     "@cloudflare/vite-plugin": "^1.42.4",
     "@cloudflare/vitest-pool-workers": "^0.18.0",
     "@cloudflare/workers-types": "^5.20260710.1",
+    "@fontsource-variable/inter": "^5.2.8",
     "@typescript/native-preview": "beta",
     "@vitest/runner": "^4.1.8",
     "@vitest/snapshot": "^4.1.8",
+    "astro": "^7.4.13",
     "better-sqlite3": "^12.10.0",
+    "typescript": "^6.0.3",
     "typescript-strict-plugin": "^2.4.4",
     "vite": "^8.0.16",
     "vitest": "^4.1.8",
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.168.0"
   }
 }

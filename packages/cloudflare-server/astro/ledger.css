@@ -1,0 +1,428 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light;
+}
+:root[data-theme='dark'],
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--color-tableBackground);
+  color: var(--color-pageText);
+  font:
+    0.875rem/1.45 'Inter Variable',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+a {
+  color: var(--color-pageTextLink);
+  text-underline-offset: 0.15em;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--color-formInputBorderSelected);
+  outline-offset: 2px;
+}
+button,
+summary,
+input,
+select {
+  border: 1px solid var(--color-buttonNormalBorder);
+  border-radius: 4px;
+  padding: 5px 10px;
+}
+button,
+summary {
+  background: var(--color-buttonNormalBackground);
+  color: var(--color-buttonNormalText);
+  cursor: pointer;
+}
+button:hover,
+summary:hover {
+  background: var(--color-tableRowBackgroundHover);
+}
+.primary {
+  background: var(--color-buttonPrimaryBackground);
+  border-color: var(--color-buttonPrimaryBorder);
+  color: var(--color-buttonPrimaryText);
+}
+.primary:hover {
+  background: var(--color-buttonPrimaryBackgroundHover);
+}
+input,
+select {
+  background: var(--color-formInputBackground);
+  color: var(--color-formInputText);
+  min-width: 0;
+}
+label {
+  display: grid;
+  gap: 4px;
+}
+.amount,
+.date {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum', 'ss01', 'ss04';
+  white-space: nowrap;
+}
+.negative {
+  color: var(--color-numberNegative);
+}
+.error {
+  color: var(--color-errorTextDark);
+  grid-column: 1 / -1;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.sidebar {
+  padding: 18px 10px 12px;
+  color: var(--color-sidebarItemText);
+  background: var(--color-sidebarBackground);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sidebar a {
+  text-decoration: none;
+}
+.budget-name {
+  color: var(--color-sidebarBudgetName);
+  font-size: 1.125rem;
+  font-weight: 650;
+  padding: 0 8px;
+}
+.nav-row {
+  color: inherit;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+.nav-row span:first-child {
+  overflow-wrap: anywhere;
+}
+.nav-row:hover,
+.nav-row[aria-current='page'] {
+  background: var(--color-sidebarItemBackgroundHover);
+}
+.nav-row:focus-visible {
+  outline-color: var(--color-sidebarItemAccentSelected);
+}
+.nav-row[aria-current='page'] {
+  color: var(--color-sidebarItemTextSelected);
+  font-weight: 600;
+}
+.account-group {
+  margin-top: 12px;
+}
+.account-group h2 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  margin: 0 8px 4px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--color-sidebarItemText);
+}
+.sidebar .amount {
+  font-size: 0.785rem;
+}
+.sidebar-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+.sidebar-footer form {
+  display: flex;
+  gap: 5px;
+}
+.sidebar-footer button,
+.sidebar-footer select {
+  background: var(--color-sidebarBackground);
+  color: inherit;
+  border-color: var(--color-sidebarItemText);
+  font-size: 0.75rem;
+}
+.sidebar-footer button:hover {
+  background: var(--color-sidebarItemBackgroundHover);
+}
+.ledger {
+  min-width: 0;
+}
+.ledger-header {
+  padding: 20px 20px 10px;
+  background: var(--color-pageBackground);
+  border-bottom: 1px solid var(--color-tableBorder);
+}
+h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ledger-header h1 {
+  font-size: 1.625rem;
+  font-weight: 600;
+}
+.account-total {
+  color: var(--color-numberPositive);
+  font-size: 1.375rem;
+}
+.account-total.negative {
+  color: var(--color-numberNegative);
+}
+.register-toolbar,
+.register-search,
+.register-pages,
+.entry-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.register-toolbar {
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.register-button {
+  color: var(--color-pageText);
+  text-decoration: none;
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+.register-button:hover {
+  background: var(--color-tableRowBackgroundHover);
+}
+.register-pages {
+  padding: 12px 20px;
+}
+.entry-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  align-items: end;
+  gap: 8px;
+  padding: 10px 20px;
+  background: var(--color-tableRowBackgroundHover);
+  border-bottom: 1px solid var(--color-tableBorder);
+}
+.entry-actions {
+  grid-column: 1 / -1;
+}
+.cleared {
+  text-align: center;
+}
+td.cleared {
+  color: var(--color-numberPositive);
+}
+.register-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--color-tableBorder);
+}
+.register-selection output {
+  margin-right: auto;
+}
+.register-selection button:disabled {
+  color: var(--color-buttonNormalDisabledText);
+  background: var(--color-buttonNormalDisabledBackground);
+  cursor: default;
+}
+.selection-cell {
+  width: 1%;
+  text-align: center;
+}
+.selection-cell input {
+  margin: 0;
+  accent-color: var(--color-buttonPrimaryBackground);
+}
+[data-transaction-row] td:focus-visible {
+  outline-offset: -2px;
+}
+tbody tr[data-selected],
+tbody tr[data-selected]:hover {
+  background: var(--color-tableRowBackgroundHighlight);
+  color: var(--color-tableRowBackgroundHighlightText);
+}
+tbody tr[data-selected] td:not(.cleared) {
+  color: inherit;
+}
+.date-edit {
+  color: inherit;
+  text-decoration: none;
+}
+.date-edit:hover,
+.date-edit:focus-visible {
+  text-decoration: underline;
+}
+.clear-entry button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.clear-entry button:hover {
+  background: var(--color-tableRowBackgroundHover);
+}
+.editing-row,
+tbody tr.editing-row:hover {
+  background: var(--color-tableRowBackgroundHighlight);
+}
+.inline-editor td:first-child {
+  padding: 0;
+}
+.cleared svg {
+  display: block;
+  margin-inline: auto;
+}
+.uncleared {
+  display: block;
+  width: 11px;
+  height: 11px;
+  margin: auto;
+  border: 1px solid var(--color-tableBorderSeparator);
+  border-radius: 50%;
+}
+.add-account {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--color-tableBorder);
+}
+summary {
+  display: list-item;
+  width: fit-content;
+}
+.account-form {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(7rem, 10rem) auto auto;
+  justify-content: start;
+  align-items: end;
+  gap: 10px;
+  padding: 12px 0 2px;
+}
+.checkbox {
+  display: flex;
+  align-items: center;
+  padding: 6px 0;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+th,
+td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-tableBorder);
+}
+th:first-child,
+td:first-child {
+  padding-left: 20px;
+}
+th:last-child,
+td:last-child {
+  padding-right: 20px;
+}
+th {
+  color: var(--color-tableHeaderText);
+  background: var(--color-tableHeaderBackground);
+  font-size: 0.75rem;
+}
+td {
+  color: var(--color-tableText);
+}
+th.amount,
+td.amount {
+  text-align: right;
+}
+tbody tr:hover {
+  background: var(--color-tableRowBackgroundHover);
+}
+.notes {
+  min-width: 8rem;
+  overflow-wrap: anywhere;
+}
+.empty {
+  padding: 20px;
+}
+.sign-in {
+  display: grid;
+  gap: 10px;
+  margin: 12vh auto 0;
+  max-width: 24rem;
+  padding: 20px;
+}
+.sign-in form {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.sign-in label,
+.sign-in input {
+  width: 100%;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .sidebar {
+    padding: 10px;
+    gap: 8px;
+  }
+  .sidebar nav {
+    max-height: 10rem;
+    overflow: auto;
+  }
+  .ledger-header,
+  .add-account,
+  .entry-form {
+    padding-inline: 12px;
+  }
+  .account-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  th:first-child,
+  td:first-child {
+    padding-left: 12px;
+  }
+  th:last-child,
+  td:last-child {
+    padding-right: 12px;
+  }
+}
