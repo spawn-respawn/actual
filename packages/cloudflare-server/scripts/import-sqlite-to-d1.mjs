@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -10,11 +11,20 @@ const execFileAsync = promisify(execFile);
 const args = process.argv.slice(2).filter(arg => arg !== '--');
 const inputPath = args.find(arg => !arg.startsWith('--'));
 const isRemote = args.includes('--remote');
+const backupArgument = args.find(arg => arg.startsWith('--backup='));
+const backupPath = backupArgument?.slice('--backup='.length);
 
-if (!inputPath || args.some(arg => arg !== inputPath && arg !== '--remote')) {
+if (
+  !inputPath ||
+  args.some(
+    arg =>
+      arg !== inputPath && arg !== '--remote' && !arg.startsWith('--backup='),
+  ) ||
+  (isRemote && !backupPath)
+) {
   throw new Error(
-    'Usage: yarn import:sqlite <sqlite-file> [--remote]\n' +
-      'The default target is the local Wrangler D1 database. --remote targets the production D1 database.',
+    'Usage: yarn import:sqlite <sqlite-file> [--remote] [--backup=<backup.sql>]\n' +
+      'Remote imports require a verified backup path and target the production D1 database.',
   );
 }
 
@@ -86,15 +96,34 @@ source.close();
 const packageDirectory = new URL('..', import.meta.url).pathname;
 const tempDir = await mkdtemp(join(tmpdir(), 'actual-d1-import-'));
 const sqlPath = join(tempDir, 'import.sql');
+const importId = randomUUID();
 
 try {
+  if (isRemote) {
+    await execFileAsync(
+      process.execPath,
+      ['scripts/backup-d1.mjs', backupPath, '--remote'],
+      { cwd: packageDirectory, stdio: 'inherit' },
+    );
+  }
   await execFileAsync(
     process.execPath,
-    ['scripts/export-sqlite-to-d1.mjs', sourcePath, sqlPath],
+    [
+      'scripts/export-sqlite-to-d1.mjs',
+      sourcePath,
+      sqlPath,
+      `--import-id=${importId}`,
+    ],
     { cwd: packageDirectory },
   );
 
   const sql = await readFile(sqlPath, 'utf8');
+  const sourceFingerprint = sql.match(
+    /VALUES \('[^']+', '([a-f0-9]{64})', 'started'\)/,
+  )?.[1];
+  if (!sourceFingerprint) {
+    throw new Error('Generated import is missing its source fingerprint');
+  }
   const wranglerArgs = [
     'd1',
     'execute',
@@ -120,22 +149,31 @@ try {
       'd1',
       'execute',
       'DB',
-      isRemote ? '--remote' : '--local',
-      '--command',
-      `SELECT 'accounts' AS table_name, COUNT(*) AS count FROM budget_accounts
-       UNION ALL SELECT 'category_groups', COUNT(*) FROM budget_category_groups
-       UNION ALL SELECT 'categories', COUNT(*) FROM budget_categories
-       UNION ALL SELECT 'payees', COUNT(*) FROM budget_payees
-       UNION ALL SELECT 'transactions', COUNT(*) FROM budget_transactions
-       UNION ALL SELECT table_name, COUNT(*) FROM budget_records GROUP BY table_name`,
       '--config',
       'wrangler.jsonc',
       '--json',
+      isRemote ? '--remote' : '--local',
       ...(isRemote ? ['--env', 'production'] : []),
+      '--command',
+      `SELECT 'accounts' AS table_name, COUNT(*) AS count FROM budget_accounts;
+       SELECT 'category_groups' AS table_name, COUNT(*) AS count FROM budget_category_groups;
+       SELECT 'categories' AS table_name, COUNT(*) AS count FROM budget_categories;
+       SELECT 'payees' AS table_name, COUNT(*) AS count FROM budget_payees;
+       SELECT 'transactions' AS table_name, COUNT(*) AS count FROM budget_transactions;
+       SELECT table_name, COUNT(*) AS count FROM budget_records GROUP BY table_name;
+       SELECT source_fingerprint, status FROM import_runs WHERE id = '${importId}'`,
     ],
     { cwd: packageDirectory },
   );
-  const rows = JSON.parse(verification.stdout)[0]?.results ?? [];
+  const resultSets = JSON.parse(verification.stdout);
+  const rows = resultSets.slice(0, 6).flatMap(result => result.results ?? []);
+  const importRun = resultSets[6]?.results?.[0];
+  if (
+    importRun?.source_fingerprint !== sourceFingerprint ||
+    importRun?.status !== 'verified'
+  ) {
+    throw new Error('Import source fingerprint verification failed');
+  }
   const destinationCounts = Object.fromEntries(
     rows.map(row => [String(row.table_name), Number(row.count)]),
   );

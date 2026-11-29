@@ -36,7 +36,7 @@ const addWatchers = (): Plugin => ({
     server.watcher
       .add([
         path.resolve('../loot-core/lib-dist/electron/*.js'),
-        path.resolve('../loot-core/lib-dist/browser/*.js'),
+        path.resolve('../loot-core/lib-dist/browser-dev/*.js'),
       ])
       .on('all', function () {
         for (const wsc of server.ws.clients) {
@@ -87,6 +87,7 @@ const injectShims = (): Plugin[] => {
 
 const lootCoreRoot = path.resolve(__dirname, '../loot-core');
 const lootCoreOutDir = path.resolve(lootCoreRoot, 'lib-dist/browser');
+const lootCoreDevOutDir = path.resolve(lootCoreRoot, 'lib-dist/browser-dev');
 const lootCoreConfig = path.resolve(lootCoreRoot, 'vite.config.mts');
 const publicDir = path.resolve(__dirname, 'public');
 const publicDataDir = path.resolve(publicDir, 'data');
@@ -188,8 +189,8 @@ const lootCoreBackend = (): Plugin => ({
 
     server.middlewares.use('/kcab', (req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      const filePath = path.join(lootCoreOutDir, url.pathname);
-      if (!filePath.startsWith(lootCoreOutDir + path.sep)) return next();
+      const filePath = path.join(lootCoreDevOutDir, url.pathname);
+      if (!filePath.startsWith(lootCoreDevOutDir + path.sep)) return next();
       const stream = createReadStream(filePath);
       stream
         .on('open', () => {
@@ -243,6 +244,16 @@ export default defineConfig(async ({ mode, command }) => {
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Cross-Origin-Embedder-Policy': 'require-corp',
   };
+
+  // Keep API calls same-origin without making the Worker serve frontend assets.
+  const workerOrigin = env.CLOUDFLARE_DEV_ORIGIN;
+  const cloudflareProxy =
+    workerOrigin && mode === 'browser'
+      ? {
+          '^/(?:health|list-user-files)(?:\\?|$)': workerOrigin,
+          '/budget/': workerOrigin,
+        }
+      : undefined;
 
   // Forward Netlify env variables
   if (process.env.REVIEW_ID) {
@@ -316,8 +327,9 @@ export default defineConfig(async ({ mode, command }) => {
       },
     },
     server: {
-      host: true,
+      host: cloudflareProxy ? 'localhost' : true,
       headers: devHeaders,
+      proxy: cloudflareProxy,
       port: +env.PORT || 5173,
       open: env.BROWSER
         ? ['chrome', 'firefox', 'edge', 'browser', 'browserPrivate'].includes(

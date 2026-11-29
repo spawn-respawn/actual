@@ -4,5 +4,7 @@
   "0003_import_staging.sql": "a4545a9920e049c0a3b327dc4d5a7f95bfaa4b1ef3211dadb6345b492d553ca1",
   "0004_payees.sql": "feea95d1e164b9340e71d19e00c1627677b44ded08db742eb051882bb124d949",
   "0005_account_order.sql": "a830ecd06d8824a019a1059691aa4d5436c83cb5ee937eac94204507488d7dd2",
-  "0006_budget_data_parity.sql": "bb623a41112edf84381854844114c66a083b67e88a7674b7b4d4aa63b4250cd7"
+  "0006_budget_data_parity.sql": "bb623a41112edf84381854844114c66a083b67e88a7674b7b4d4aa63b4250cd7",
+  "0007_remove_category_group_name_unique.sql": "8d4611ed1c867c9ffacaf2f859c14eae8e303f7569d99dc9426708453c665385",
+  "0008_budget_mutation_revisions.sql": "2dc70c36bd0f800bb3801b14e66863ccdec5ac660ca133195d07a52eea3d3782"
 }

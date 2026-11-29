@@ -50,12 +50,12 @@ Post-MVP parity covers:
 
 ### Build and Development
 
-The Cloudflare server uses Vite with Cloudflare's Vite plugin for local development and production builds. This provides one pipeline for Worker API routing, Miniflare bindings, and the eventual static web-client asset deployment. Wrangler configuration remains the source of truth for Cloudflare bindings, migrations, and deployment metadata.
+The Cloudflare server uses Wrangler for local D1 and Worker deployment, and Vite with Cloudflare's plugin for Worker builds. The Worker is API-only. Run the existing web client separately; its Vite server proxies the Worker routes on the frontend origin when `CLOUDFLARE_DEV_ORIGIN` is set. See [the operations runbook](packages/cloudflare-server/OPERATIONS.md#run-locally-d1-only).
 
 | Component                      | Cloudflare service               | Responsibility                                                                 |
 | ------------------------------ | -------------------------------- | ------------------------------------------------------------------------------ |
 | HTTP API and frontend routing  | Workers                          | Request handling, protobuf serialization, auth, ACL checks, headers, responses |
-| Static web client              | Workers Assets or Pages          | Serve the built desktop-client web bundle                                      |
+| Static web client              | Separate frontend host           | Serve the built desktop-client bundle and route API paths to the Worker        |
 | Canonical budget data          | D1                               | Single-user accounts, categories, and transactions                             |
 | Snapshot storage (later)       | R2                               | Immutable large budget snapshots and backup history                            |
 | Write coordination (if needed) | Durable Objects                  | Serialize mutations while the D1-first path is being stabilized                |
@@ -74,12 +74,13 @@ The command is local-only by default. Use `--remote` only after applying the
 production migrations and creating a verified backup:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server run import:sqlite -- /path/to/db.sqlite --remote
+corepack yarn workspace @actual-app/cloudflare-server run import:sqlite -- /path/to/db.sqlite --remote --backup=/path/to/pre-cutover.sql
 ```
 
-The source SQLite file is opened read-only. The importer copies accounts,
-category groups, categories, payees, and transactions into the relational D1
-tables; it never modifies the source file.
+The source SQLite file is opened read-only. The importer creates a verified
+backup before a remote import, stages the core rows atomically, and preserves
+the supported additional budget tables in D1; it never modifies the source
+file.
 
 For a production deployment, create the D1 database, put its ID in
 `packages/cloudflare-server/wrangler.jsonc`, apply migrations, and set the

@@ -64,29 +64,7 @@ function handleMessage(msg) {
       if (error) {
         handler.reject(error);
       } else {
-        if (
-          mutated &&
-          (handler.name === 'transactions-batch-update' ||
-            handler.name === 'transaction-add' ||
-            handler.name === 'transaction-update' ||
-            handler.name === 'transaction-delete' ||
-            handler.name === 'account-create' ||
-            handler.name === 'account-update' ||
-            handler.name === 'account-close' ||
-            handler.name === 'account-reopen' ||
-            handler.name === 'account-move' ||
-            handler.name === 'category-create' ||
-            handler.name === 'category-update' ||
-            handler.name === 'category-delete' ||
-            handler.name === 'category-move' ||
-            handler.name === 'category-group-create' ||
-            handler.name === 'category-group-update' ||
-            handler.name === 'category-group-delete' ||
-            handler.name === 'category-group-move' ||
-            handler.name === 'payee-create' ||
-            handler.name === 'payees-batch-change' ||
-            handler.name === 'payees-merge')
-        ) {
+        if (mutated) {
           Promise.resolve()
             .then(() =>
               global.Actual.syncMutation?.(handler.name, handler.args, result),

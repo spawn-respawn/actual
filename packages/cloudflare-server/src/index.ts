@@ -5,6 +5,7 @@ import {
 import type {
   BudgetEntityChanges,
   BudgetImportTable,
+  BudgetSnapshot,
   TransactionChanges,
   TransactionPatch,
 } from './budget-repository';
@@ -31,8 +32,8 @@ export type {
 } from './budget-repository';
 
 export type Env = {
-  ASSETS?: Fetcher;
   DB: D1Database;
+  SNAPSHOTS?: R2Bucket;
   ENVIRONMENT?: string;
   SESSION_SIGNING_KEY?: string;
   SINGLE_USER_TOKEN?: string;
@@ -42,11 +43,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
 
   if (url.pathname !== '/health') {
-    if (url.pathname.startsWith('/budget')) {
+    if (url.pathname.startsWith('/budget/')) {
       return handleBudgetRequest(request, env);
     }
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+    if (url.pathname === '/list-user-files') {
+      return handleHostedFileList(request, env);
     }
     return new Response('Not found', { status: 404 });
   }
@@ -67,6 +68,39 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     { status: 'ok' },
     { headers: { [CLOUDFLARE_HEALTH_HEADER]: 'true' } },
   );
+}
+
+function handleHostedFileList(request: Request, env: Env): Response {
+  if (!env.SINGLE_USER_TOKEN) {
+    return Response.json(
+      { status: 'error', reason: 'server is not configured' },
+      { status: 503 },
+    );
+  }
+  if (
+    request.headers.get('X-ACTUAL-TOKEN') !== env.SINGLE_USER_TOKEN &&
+    request.headers.get('Authorization') !== `Bearer ${env.SINGLE_USER_TOKEN}`
+  ) {
+    return Response.json(
+      { status: 'error', reason: 'unauthorized' },
+      { status: 401 },
+    );
+  }
+
+  return Response.json({
+    status: 'ok',
+    data: [
+      {
+        deleted: false,
+        fileId: 'hosted-budget',
+        groupId: 'hosted-budget',
+        name: 'Hosted Budget',
+        encryptKeyId: '',
+        owner: 'single-user',
+        usersWithAccess: [],
+      },
+    ],
+  });
 }
 
 async function handleBudgetRequest(
@@ -102,6 +136,49 @@ async function handleBudgetRequest(
       return Response.json(await repository.getSnapshot());
     }
 
+    if (request.method === 'POST' && pathname === '/budget/snapshot/export') {
+      if (!env.SNAPSHOTS) {
+        return Response.json(
+          { error: 'snapshot storage is not configured' },
+          { status: 503 },
+        );
+      }
+      const snapshot = await repository.getSnapshot();
+      const body = JSON.stringify(snapshot);
+      const checksum = await sha256(body);
+      const key = `budgets/hosted-budget/snapshots/${Date.now()}-${crypto.randomUUID()}.json`;
+      await env.SNAPSHOTS.put(key, body, {
+        httpMetadata: { contentType: 'application/json' },
+        customMetadata: { checksum },
+      });
+      const revision = await repository.recordSnapshot(key, checksum);
+      return Response.json({ key, checksum, revision });
+    }
+
+    if (request.method === 'POST' && pathname === '/budget/snapshot/restore') {
+      if (!env.SNAPSHOTS) {
+        return Response.json(
+          { error: 'snapshot storage is not configured' },
+          { status: 503 },
+        );
+      }
+      const { key } = parseSnapshotRestoreRequest(await request.json());
+      const object = await env.SNAPSHOTS.get(key);
+      if (!object) {
+        return Response.json({ error: 'snapshot not found' }, { status: 404 });
+      }
+      const body = await object.text();
+      const checksum = await sha256(body);
+      if (object.customMetadata?.checksum !== checksum) {
+        throw new Error('Import snapshot checksum verification failed');
+      }
+      const snapshot = parseSnapshot(JSON.parse(body));
+      return Response.json({
+        restored: true,
+        counts: await repository.replaceSnapshot(crypto.randomUUID(), snapshot),
+      });
+    }
+
     if (request.method === 'POST' && pathname === '/budget/import') {
       const { importId, table, rows, replace } = parseImportRequest(
         await request.json(),
@@ -114,7 +191,11 @@ async function handleBudgetRequest(
     if (request.method === 'POST' && pathname === '/budget/import/commit') {
       const { importId } = parseImportCommitRequest(await request.json());
       const counts = await repository.commitImport(importId);
-      return Response.json({ committed: true, counts });
+      return Response.json({
+        committed: true,
+        counts,
+        revision: await repository.getRevision(),
+      });
     }
 
     const transactionId = transactionPath(request);
@@ -122,6 +203,7 @@ async function handleBudgetRequest(
       const patch = parseTransactionPatch(await request.json());
       return Response.json({
         transaction: await repository.updateTransaction(transactionId, patch),
+        revision: await repository.getRevision(),
       });
     }
 
@@ -130,20 +212,30 @@ async function handleBudgetRequest(
       pathname === '/budget/transactions/batch'
     ) {
       const changes = parseTransactionChanges(await request.json());
+      const applied = await repository.applyTransactionChanges(changes);
       return Response.json({
-        applied: await repository.applyTransactionChanges(changes),
+        applied,
+        revision: await repository.getRevision(),
       });
     }
 
     if (request.method === 'POST' && pathname === '/budget/entities/batch') {
       const changes = parseEntityChanges(await request.json());
+      const applied = await repository.applyEntityChanges(changes);
       return Response.json({
-        applied: await repository.applyEntityChanges(changes),
+        applied,
+        revision: await repository.getRevision(),
       });
     }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Transaction')) {
       return Response.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof Error && error.message.startsWith('Entity')) {
+      return Response.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof Error && error.message.startsWith('Revision')) {
+      return Response.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.startsWith('Import')) {
       return Response.json({ error: error.message }, { status: 400 });
@@ -162,6 +254,12 @@ function parseTransactionChanges(value: unknown): TransactionChanges {
     throw new Error('Transaction changes must be an object');
   }
   const changes = value as TransactionChanges;
+  if (
+    changes.revision !== undefined &&
+    (!Number.isSafeInteger(changes.revision) || changes.revision < 0)
+  ) {
+    throw new Error('Revision must be a non-negative integer');
+  }
   for (const key of ['added', 'updated', 'deleted'] as const) {
     if (changes[key] !== undefined && !Array.isArray(changes[key])) {
       throw new Error(`Transaction ${key} changes must be an array`);
@@ -182,6 +280,12 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
     throw new Error('Entity changes must be an object');
   }
   const changes = value as BudgetEntityChanges;
+  if (
+    changes.revision !== undefined &&
+    (!Number.isSafeInteger(changes.revision) || changes.revision < 0)
+  ) {
+    throw new Error('Revision must be a non-negative integer');
+  }
   const collections = [
     changes.accounts,
     changes.categoryGroups,
@@ -196,6 +300,20 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
       }
     }
   }
+  const operations = [
+    changes.accountMoves,
+    changes.categoryMoves,
+    changes.categoryGroupMoves,
+    changes.payeeMerges,
+    changes.accountCloses,
+  ];
+  if (
+    operations.some(
+      operation => operation !== undefined && !Array.isArray(operation),
+    )
+  ) {
+    throw new Error('Entity operations must be arrays');
+  }
   const operationCount = collections.reduce(
     (count, collection) =>
       count +
@@ -205,7 +323,8 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
     (changes.accountMoves?.length ?? 0) +
       (changes.categoryMoves?.length ?? 0) +
       (changes.categoryGroupMoves?.length ?? 0) +
-      (changes.payeeMerges?.length ?? 0),
+      (changes.payeeMerges?.length ?? 0) +
+      (changes.accountCloses?.length ?? 0),
   );
   if (operationCount > 90) {
     throw new Error('Entity batches must contain 90 changes or fewer');
@@ -267,6 +386,51 @@ function parseImportCommitRequest(value: unknown): { importId: string } {
     throw new Error('Import id is required');
   }
   return { importId };
+}
+
+function parseSnapshotRestoreRequest(value: unknown): { key: string } {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Import snapshot request must be an object');
+  }
+  const key = (value as { key?: unknown }).key;
+  if (
+    typeof key !== 'string' ||
+    !key.startsWith('budgets/hosted-budget/snapshots/') ||
+    key.length > 512
+  ) {
+    throw new Error('Import snapshot key is invalid');
+  }
+  return { key };
+}
+
+function parseSnapshot(value: unknown): BudgetSnapshot {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Import snapshot must be an object');
+  }
+  const snapshot = value as Record<string, unknown>;
+  if (
+    !Array.isArray(snapshot.accounts) ||
+    !Array.isArray(snapshot.categoryGroups) ||
+    !Array.isArray(snapshot.categories) ||
+    !Array.isArray(snapshot.payees) ||
+    !Array.isArray(snapshot.transactions) ||
+    snapshot.tables === null ||
+    typeof snapshot.tables !== 'object' ||
+    Array.isArray(snapshot.tables)
+  ) {
+    throw new Error('Import snapshot shape is invalid');
+  }
+  return snapshot as unknown as BudgetSnapshot;
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest), byte =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 function transactionPath(request: Request): string | null {

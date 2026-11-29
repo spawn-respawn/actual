@@ -12,22 +12,28 @@ after the behavior is implemented and covered by tests.
 - [x] Identify Cloudflare deployments with an explicit health-response marker.
 - [x] Fix transaction hydration field mapping, including `imported_description`, description, error, type, and location fields.
 - [x] Preserve all listed persisted budget tables through D1 import, snapshot reads, and local hydration.
-- [ ] Load the canonical hosted budget in a fresh browser with no local budget.
-- [ ] Add hosted budget discovery and selection, including `/list-user-files` compatibility where needed.
-- [ ] Move the CLI import path to the staging and atomic commit workflow.
-- [ ] Validate foreign keys, source integrity, row counts, and content hashes during import.
-- [ ] Add verified backup and restore steps before any remote import.
-- [ ] Complete D1 export and the documented path to immutable R2 snapshots.
-- [ ] Configure the production D1 ID, Worker secrets, migrations, assets, and deployment environment.
-- [ ] Add deployed browser coverage for load, mutation, reload, import, export, and rollback.
-- [ ] Complete a production-like migration rehearsal and cutover runbook.
+- [x] Load the canonical hosted budget in a fresh browser with no local budget.
+- [x] Add hosted budget discovery and selection, including `/list-user-files` compatibility where needed.
+- [x] Move the CLI import path to the staging and atomic commit workflow.
+- [x] Reject source foreign-key violations and verify imported row counts during CLI import.
+- [x] Validate source foreign keys, source integrity fingerprints, and row counts during CLI import.
+- [ ] Validate destination relationships and content hashes for every import path.
+- [x] Add verified backup and restore steps before any remote import.
+- [x] Complete D1 export and the documented path to immutable R2 snapshots.
+- [x] Configure the D1 binding, migrations, and API-only Worker build and deploy commands.
+- [ ] Configure separate production frontend hosting and same-origin API routing.
+- [ ] Set the real production D1 ID and Worker secrets.
+- [x] Add optional deployed browser smoke coverage for health, discovery, load, and snapshots.
+- [ ] Execute deployed browser coverage for mutation, reload, import, export, and rollback.
+- [x] Document the migration, cutover, and rollback runbook.
+- [ ] Complete a production-like migration rehearsal.
 
 ## Canonical Data Parity
 
 - [x] Inventory every persisted Actual budget table and field against the current local schema.
 - [x] Add account groups and account metadata such as reconciliation, sync source, last sync, and bank status.
 - [x] Add category hidden state, goal definitions, cleanup definitions, and template settings.
-- [ ] Add category-group hidden state and remove the incorrect unique-name constraint.
+- [x] Add category-group hidden state and remove the incorrect unique-name constraint.
 - [x] Add transaction fields including parent IDs, schedules, cleared/pending/reconciled state, and raw sync data.
 - [x] Preserve budget allocations, carryover, zero-budget months, zero budgets, and reflect budgets.
 - [x] Preserve notes, preferences, tags, rules, schedules, schedule templates, and custom reports.
@@ -37,15 +43,15 @@ after the behavior is implemented and covered by tests.
 
 ## Mutation Semantics
 
-- [ ] Replace physical deletes with Actual-compatible tombstones.
+- [x] Replace physical deletes with Actual-compatible tombstones.
 - [ ] Preserve payee mappings, merge behavior, and transfer-payee protections.
-- [ ] Match category and category-group deletion behavior, including transfer IDs.
+- [x] Match category and category-group deletion behavior, including transfer IDs.
 - [ ] Match account close behavior, including balance transfers, bank-sync unlinking, and cleanup.
 - [ ] Match account, category, and group ordering semantics for scoped collections.
 - [ ] Add existence, ownership, relationship, and field validation for every mutation.
 - [ ] Forward all persisted mutation types from the browser bridge, not only accounts, categories, groups, payees, and transactions.
 - [ ] Add mutation retries, failure reporting, and local-to-canonical reconciliation.
-- [ ] Add revision checks or Durable Object serialization for concurrent tabs and devices.
+- [x] Add revision checks or Durable Object serialization for concurrent tabs and devices.
 
 ## Actual Server API Parity
 

@@ -111,7 +111,23 @@ describe('D1BudgetRepository', () => {
       `CREATE TABLE IF NOT EXISTS import_runs (
          id TEXT PRIMARY KEY, source_fingerprint TEXT NOT NULL,
          status TEXT NOT NULL, completed_at TEXT
+      )`,
+    ).run();
+    await workerEnv.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS budget_files (
+         id TEXT PRIMARY KEY, name TEXT, snapshot_revision INTEGER NOT NULL DEFAULT 0,
+         snapshot_key TEXT, snapshot_checksum TEXT, deleted_at TEXT,
+         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`,
+    ).run();
+    await workerEnv.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS budget_revisions (
+         id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0
        )`,
+    ).run();
+    await workerEnv.DB.prepare(
+      `INSERT OR IGNORE INTO budget_revisions (id, revision)
+       VALUES ('hosted-budget', 0)`,
     ).run();
   });
 
@@ -123,6 +139,9 @@ describe('D1BudgetRepository', () => {
       workerEnv.DB.prepare('DELETE FROM budget_category_groups'),
       workerEnv.DB.prepare('DELETE FROM budget_accounts'),
       workerEnv.DB.prepare('DELETE FROM budget_records'),
+      workerEnv.DB.prepare(
+        "UPDATE budget_revisions SET revision = 0 WHERE id = 'hosted-budget'",
+      ),
     ]);
     repository = new D1BudgetRepository(workerEnv.DB);
   });
@@ -191,6 +210,56 @@ describe('D1BudgetRepository', () => {
     );
   });
 
+  it('exports and restores immutable R2 snapshots', async () => {
+    await workerEnv.DB.prepare(
+      `INSERT INTO budget_accounts (id, name, offbudget, closed, tombstone)
+       VALUES (?, ?, 0, 0, 0)`,
+    )
+      .bind('account-1', 'Checking')
+      .run();
+
+    const exportResponse = await SELF.fetch(
+      'https://example.com/budget/snapshot/export',
+      {
+        method: 'POST',
+        headers: { 'X-ACTUAL-TOKEN': token },
+      },
+    );
+    expect(exportResponse.status).toBe(200);
+    const exported = (await exportResponse.json()) as {
+      key: string;
+      checksum: string;
+      revision: number;
+    };
+    expect(exported.key).toMatch(
+      /^budgets\/hosted-budget\/snapshots\/\d+-[^/]+\.json$/,
+    );
+    expect(exported.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(exported.revision).toBe(1);
+
+    await workerEnv.DB.prepare('DELETE FROM budget_accounts').run();
+    const restoreResponse = await SELF.fetch(
+      'https://example.com/budget/snapshot/restore',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ key: exported.key }),
+      },
+    );
+    expect(restoreResponse.status).toBe(200);
+    await expect(restoreResponse.json()).resolves.toEqual(
+      expect.objectContaining({ restored: true }),
+    );
+    await expect(
+      workerEnv.DB.prepare('SELECT name FROM budget_accounts WHERE id = ?')
+        .bind('account-1')
+        .first(),
+    ).resolves.toEqual({ name: 'Checking' });
+  });
+
   it('updates a transaction through the Worker route', async () => {
     await workerEnv.DB.prepare(
       `INSERT INTO budget_transactions
@@ -213,6 +282,7 @@ describe('D1BudgetRepository', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      revision: 1,
       transaction: {
         id: 'transaction-1',
         accountId: null,
@@ -299,7 +369,7 @@ describe('D1BudgetRepository', () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ applied: 4 });
+    await expect(response.json()).resolves.toEqual({ applied: 4, revision: 1 });
     await expect(
       workerEnv.DB.prepare('SELECT name FROM budget_accounts WHERE id = ?')
         .bind('account-1')
@@ -365,6 +435,7 @@ describe('D1BudgetRepository', () => {
     expect(commitResponse.status).toBe(200);
     await expect(commitResponse.json()).resolves.toEqual({
       committed: true,
+      revision: 1,
       counts: {
         accounts: 0,
         categoryGroups: 0,
@@ -376,6 +447,219 @@ describe('D1BudgetRepository', () => {
     await expect(repository.listTransactions()).resolves.toEqual([
       expect.objectContaining({ id: 'transaction-1', amount: -500 }),
     ]);
+  });
+
+  it('tombstones deleted transactions and rejects stale revisions', async () => {
+    await workerEnv.DB.prepare(
+      'INSERT INTO budget_transactions (id, amount) VALUES (?, ?)',
+    )
+      .bind('transaction-1', -500)
+      .run();
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/transactions/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ deleted: [{ id: 'transaction-1' }] }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ applied: 1, revision: 1 });
+    await expect(
+      workerEnv.DB.prepare(
+        'SELECT tombstone FROM budget_transactions WHERE id = ?',
+      )
+        .bind('transaction-1')
+        .first(),
+    ).resolves.toEqual({ tombstone: 1 });
+
+    const staleResponse = await SELF.fetch(
+      'https://example.com/budget/transactions/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          revision: 0,
+          updated: [{ id: 'transaction-1', notes: 'stale' }],
+        }),
+      },
+    );
+
+    expect(staleResponse.status).toBe(409);
+  });
+
+  it('transfers category references before tombstoning a category', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_category_groups (id, name) VALUES (?, ?)',
+      ).bind('group-1', 'Bills'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_categories (id, name, category_group_id) VALUES (?, ?, ?)',
+      ).bind('category-1', 'Old', 'group-1'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_categories (id, name, category_group_id) VALUES (?, ?, ?)',
+      ).bind('category-2', 'New', 'group-1'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_records (table_name, record_key, row_json) VALUES (?, ?, ?)',
+      ).bind(
+        'category_mapping',
+        'mapping-1',
+        JSON.stringify({ transferId: 'category-1' }),
+      ),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_transactions (id, amount, category_id) VALUES (?, ?, ?)',
+      ).bind('transaction-1', -100, 'category-1'),
+    ]);
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          categories: {
+            deleted: [{ id: 'category-1', transferId: 'category-2' }],
+          },
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare(
+        'SELECT tombstone FROM budget_categories WHERE id = ?',
+      )
+        .bind('category-1')
+        .first(),
+    ).resolves.toEqual({ tombstone: 1 });
+    await expect(
+      workerEnv.DB.prepare(
+        'SELECT category_id FROM budget_transactions WHERE id = ?',
+      )
+        .bind('transaction-1')
+        .first(),
+    ).resolves.toEqual({ category_id: 'category-2' });
+    await expect(
+      workerEnv.DB.prepare(
+        'SELECT row_json FROM budget_records WHERE table_name = ? AND record_key = ?',
+      )
+        .bind('category_mapping', 'mapping-1')
+        .first(),
+    ).resolves.toEqual({
+      row_json: JSON.stringify({ transferId: 'category-2' }),
+    });
+  });
+
+  it('remaps transactions and mappings when merging payees', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_payees (id, name) VALUES (?, ?)',
+      ).bind('payee-target', 'Target'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_payees (id, name) VALUES (?, ?)',
+      ).bind('payee-source', 'Source'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_transactions (id, amount, payee_id) VALUES (?, ?, ?)',
+      ).bind('transaction-1', -100, 'payee-source'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_records (table_name, record_key, row_json) VALUES (?, ?, ?)',
+      ).bind(
+        'payee_mapping',
+        'mapping-1',
+        JSON.stringify({ targetId: 'payee-source' }),
+      ),
+    ]);
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payeeMerges: [
+            { targetId: 'payee-target', mergeIds: ['payee-source'] },
+          ],
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare(
+        'SELECT payee_id FROM budget_transactions WHERE id = ?',
+      )
+        .bind('transaction-1')
+        .first(),
+    ).resolves.toEqual({ payee_id: 'payee-target' });
+    await expect(
+      workerEnv.DB.prepare('SELECT tombstone FROM budget_payees WHERE id = ?')
+        .bind('payee-source')
+        .first(),
+    ).resolves.toEqual({ tombstone: 1 });
+  });
+
+  it('closes an account with a linked balance transfer', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_accounts (id, name) VALUES (?, ?), (?, ?)',
+      ).bind('account-source', 'Source', 'account-target', 'Target'),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_payees (id, name, transfer_acct) VALUES (?, ?, ?), (?, ?, ?)',
+      ).bind(
+        'payee-source-transfer',
+        'Source transfer',
+        'account-source',
+        'payee-target-transfer',
+        'Target transfer',
+        'account-target',
+      ),
+      workerEnv.DB.prepare(
+        'INSERT INTO budget_transactions (id, account_id, amount) VALUES (?, ?, ?)',
+      ).bind('transaction-1', 'account-source', 100),
+    ]);
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accountCloses: [
+            { id: 'account-source', transferAccountId: 'account-target' },
+          ],
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare('SELECT closed FROM budget_accounts WHERE id = ?')
+        .bind('account-source')
+        .first(),
+    ).resolves.toEqual({ closed: 1 });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT COUNT(*) AS count FROM budget_transactions
+         WHERE account_id = 'account-target' AND amount = 100 AND transferred_id IS NOT NULL`,
+      ).first(),
+    ).resolves.toEqual({ count: 1 });
   });
 
   it('rejects import batches larger than the D1 batch limit', async () => {

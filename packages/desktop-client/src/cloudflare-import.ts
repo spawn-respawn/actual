@@ -37,16 +37,132 @@ export async function importCurrentBudgetToCloudflare(
     return false;
   }
 
-  const token =
-    localStorage.getItem(TOKEN_STORAGE_KEY) ??
-    promptForToken('Enter the Cloudflare single-user token:');
+  const token = getCloudflareToken(promptForToken);
   if (!token) {
     throw new Error('Cloudflare import cancelled');
   }
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  const importId = crypto.randomUUID();
+  await uploadBudgetTables(token, await readBudgetTables());
+  return true;
+}
 
-  const tables: Array<{ name: string; rows: SourceRow[] }> = [
+export function isCloudflareHealthResponse(response: Response): boolean {
+  return response.ok && response.headers.get('X-Actual-Cloudflare') === 'true';
+}
+
+export async function hasHostedCloudflareBudget(
+  promptForToken: (message: string) => string | null,
+): Promise<boolean> {
+  if (!(await isCloudflareWorker())) {
+    return false;
+  }
+  const token = getCloudflareToken(promptForToken);
+  if (!token) {
+    return false;
+  }
+
+  const response = await fetch('/budget/snapshot', {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  if (response.status === 401) {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    return false;
+  }
+  return response.ok;
+}
+
+export async function syncMutation(
+  name: string,
+  args: unknown,
+  result: unknown,
+): Promise<void> {
+  if (!(await isCloudflareWorker())) {
+    return;
+  }
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  if (!token) {
+    return;
+  }
+
+  try {
+    const changes = normalizeTransactionChanges(name, args);
+    if (changes) {
+      await postMutation(
+        '/budget/transactions/batch',
+        token,
+        withRevision(changes),
+      );
+      return;
+    }
+
+    const entityChanges = normalizeEntityChanges(name, args, result);
+    if (entityChanges) {
+      await postMutation(
+        '/budget/entities/batch',
+        token,
+        withRevision(entityChanges),
+      );
+      return;
+    }
+
+    await reconcileCurrentBudget(token);
+  } catch (error) {
+    captureException(error instanceof Error ? error : new Error(String(error)));
+    await reconcileCurrentBudget(token).catch(reconciliationError => {
+      captureException(
+        reconciliationError instanceof Error
+          ? reconciliationError
+          : new Error(String(reconciliationError)),
+      );
+    });
+  }
+}
+
+async function postMutation(
+  path: string,
+  token: string,
+  changes: unknown,
+): Promise<void> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(changes),
+      });
+      if (response.ok) {
+        const result = (await response.json()) as { revision?: unknown };
+        if (typeof result.revision === 'number') {
+          cloudflareRevision = result.revision;
+        }
+        return;
+      }
+      lastError = new Error(
+        `Cloudflare mutation sync failed (${response.status})`,
+      );
+      if (response.status < 500 && response.status !== 409) break;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+    await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt));
+  }
+  throw lastError ?? new Error('Cloudflare mutation sync failed');
+}
+
+function withRevision<T extends object>(changes: T): T & { revision?: number } {
+  return cloudflareRevision === undefined
+    ? changes
+    : { ...changes, revision: cloudflareRevision };
+}
+
+type CloudflareImportTable = { name: string; rows: SourceRow[] };
+
+async function readBudgetTables(): Promise<CloudflareImportTable[]> {
+  return [
     {
       name: 'accounts',
       rows: (await queryTable('accounts')).map(toAccount),
@@ -74,7 +190,13 @@ export async function importCurrentBudgetToCloudflare(
       })),
     )),
   ];
+}
 
+async function uploadBudgetTables(
+  token: string,
+  tables: CloudflareImportTable[],
+): Promise<void> {
+  const importId = crypto.randomUUID();
   let replace = true;
   for (const table of tables) {
     for (const rows of chunks(table.rows)) {
@@ -105,7 +227,9 @@ export async function importCurrentBudgetToCloudflare(
       categories: number;
       payees: number;
       transactions: number;
+      tables?: Record<string, number>;
     };
+    revision?: number;
   };
   const expectedCounts = {
     accounts: tables[0].rows.length,
@@ -126,55 +250,13 @@ export async function importCurrentBudgetToCloudflare(
   ) {
     throw new Error('Cloudflare import verification failed');
   }
-
-  return true;
-}
-
-export function isCloudflareHealthResponse(response: Response): boolean {
-  return response.ok && response.headers.get('X-Actual-Cloudflare') === 'true';
-}
-
-export async function syncMutation(
-  name: string,
-  args: unknown,
-  result: unknown,
-): Promise<void> {
-  if (!(await isCloudflareWorker())) {
-    return;
-  }
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  if (!token) {
-    return;
-  }
-
-  const changes = normalizeTransactionChanges(name, args);
-  if (changes) {
-    await postMutation('/budget/transactions/batch', token, changes);
-    return;
-  }
-
-  const entityChanges = normalizeEntityChanges(name, args, result);
-  if (entityChanges) {
-    await postMutation('/budget/entities/batch', token, entityChanges);
+  if (typeof result.revision === 'number') {
+    cloudflareRevision = result.revision;
   }
 }
 
-async function postMutation(
-  path: string,
-  token: string,
-  changes: unknown,
-): Promise<void> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(changes),
-  });
-  if (!response.ok) {
-    throw new Error(`Cloudflare mutation sync failed (${response.status})`);
-  }
+async function reconcileCurrentBudget(token: string): Promise<void> {
+  await uploadBudgetTables(token, await readBudgetTables());
 }
 
 export async function hydrateBudgetFromCloudflare(): Promise<boolean> {
@@ -196,6 +278,7 @@ export async function hydrateBudgetFromCloudflare(): Promise<boolean> {
     }
 
     const snapshot = (await response.json()) as CloudflareBudgetSnapshot;
+    cloudflareRevision = snapshot.revision;
     await send('budget-hydrate', {
       accounts: snapshot.accounts.map(toLocalAccount),
       categoryGroups: snapshot.categoryGroups.map(toLocalCategoryGroup),
@@ -212,6 +295,7 @@ export async function hydrateBudgetFromCloudflare(): Promise<boolean> {
 }
 
 let cloudflareWorker: boolean | undefined;
+let cloudflareRevision: number | undefined;
 async function isCloudflareWorker(): Promise<boolean> {
   if (cloudflareWorker !== undefined) {
     return cloudflareWorker;
@@ -221,6 +305,18 @@ async function isCloudflareWorker(): Promise<boolean> {
   return cloudflareWorker;
 }
 
+function getCloudflareToken(
+  promptForToken?: (message: string) => string | null,
+): string | null {
+  const token =
+    localStorage.getItem(TOKEN_STORAGE_KEY) ??
+    promptForToken?.('Enter the Cloudflare single-user token:');
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  }
+  return token ?? null;
+}
+
 type CloudflareBudgetSnapshot = {
   accounts: SourceRow[];
   categoryGroups: SourceRow[];
@@ -228,29 +324,36 @@ type CloudflareBudgetSnapshot = {
   payees: SourceRow[];
   transactions: SourceRow[];
   tables: Record<string, SourceRow[]>;
+  revision: number;
 };
 
 type CloudflareEntityChanges = {
   accounts?: {
     added?: SourceRow[];
     updated?: SourceRow[];
-    deleted?: Array<{ id: string }>;
+    deleted?: Array<{ id: string; transferId?: string | null }>;
   };
   categoryGroups?: {
     added?: SourceRow[];
     updated?: SourceRow[];
-    deleted?: Array<{ id: string }>;
+    deleted?: Array<{ id: string; transferId?: string | null }>;
   };
   categories?: {
     added?: SourceRow[];
     updated?: SourceRow[];
-    deleted?: Array<{ id: string }>;
+    deleted?: Array<{ id: string; transferId?: string | null }>;
   };
   payees?: {
     added?: SourceRow[];
     updated?: SourceRow[];
-    deleted?: Array<{ id: string }>;
+    deleted?: Array<{ id: string; transferId?: string | null }>;
   };
+  accountCloses?: Array<{
+    id: string;
+    transferAccountId?: string | null;
+    categoryId?: string | null;
+    forced?: boolean;
+  }>;
   accountMoves?: Array<{ id: string; targetId: string | null }>;
   categoryMoves?: Array<{
     id: string;
@@ -335,15 +438,26 @@ function normalizeEntityChanges(
   if (name === 'account-update') {
     return { accounts: { updated: [toAccountUpdate(value)] } };
   }
-  if (name === 'account-close' || name === 'account-reopen') {
+  if (name === 'account-close') {
+    return {
+      accountCloses: [
+        {
+          id: requiredString(value.id),
+          transferAccountId: optionalString(
+            value,
+            'transferAccountId',
+            'transfer_account_id',
+          ),
+          categoryId: optionalString(value, 'categoryId', 'category'),
+          forced: value.forced === true,
+        },
+      ],
+    };
+  }
+  if (name === 'account-reopen') {
     return {
       accounts: {
-        updated: [
-          {
-            id: requiredString(value.id),
-            closed: name === 'account-close',
-          },
-        ],
+        updated: [{ id: requiredString(value.id), closed: false }],
       },
     };
   }
@@ -378,7 +492,14 @@ function normalizeEntityChanges(
   }
   if (name === 'category-delete') {
     return {
-      categories: { deleted: [{ id: requiredString(value.id) }] },
+      categories: {
+        deleted: [
+          {
+            id: requiredString(value.id),
+            transferId: optionalString(value, 'transferId', 'transfer_id'),
+          },
+        ],
+      },
     };
   }
   if (name === 'category-move') {
@@ -414,7 +535,14 @@ function normalizeEntityChanges(
   }
   if (name === 'category-group-delete') {
     return {
-      categoryGroups: { deleted: [{ id: requiredString(value.id) }] },
+      categoryGroups: {
+        deleted: [
+          {
+            id: requiredString(value.id),
+            transferId: optionalString(value, 'transferId', 'transfer_id'),
+          },
+        ],
+      },
     };
   }
   if (name === 'category-group-move') {

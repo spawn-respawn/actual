@@ -16,8 +16,15 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 
 import { setAppState, sync } from '#app/appSlice';
-import { closeBudget, loadBudget } from '#budgetfiles/budgetfilesSlice';
-import { hydrateBudgetFromCloudflare } from '#cloudflare-import';
+import {
+  closeBudget,
+  createBudget,
+  loadBudget,
+} from '#budgetfiles/budgetfilesSlice';
+import {
+  hasHostedCloudflareBudget,
+  hydrateBudgetFromCloudflare,
+} from '#cloudflare-import';
 import { handleGlobalEvents } from '#global-events';
 import { useIsTestEnv } from '#hooks/useIsTestEnv';
 import { useMetadataPref } from '#hooks/useMetadataPref';
@@ -124,6 +131,16 @@ function AppInner() {
         }
 
         await maybeUpdate();
+      } else if (
+        await hasHostedCloudflareBudget(message => window.prompt(message))
+      ) {
+        dispatch(
+          setAppState({
+            loadingText: t('Preparing the hosted budget...'),
+          }),
+        );
+        await dispatch(createBudget({}));
+        await hydrateBudgetFromCloudflare();
       }
     }
 

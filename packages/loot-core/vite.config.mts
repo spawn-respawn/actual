@@ -8,7 +8,11 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const isDev = mode === 'development';
-  const outDir = path.resolve(__dirname, 'lib-dist/browser');
+  // Dev watch builds must not overwrite a concurrent production build.
+  const outDir = path.resolve(
+    __dirname,
+    isDev ? 'lib-dist/browser-dev' : 'lib-dist/browser',
+  );
 
   return {
     mode,
