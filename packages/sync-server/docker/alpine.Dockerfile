@@ -1,25 +1,18 @@
 FROM alpine:3.23 AS builder
 
 # Install required packages
-RUN apk add --no-cache nodejs python3 openssl build-base
+RUN apk add --no-cache nodejs npm python3 openssl build-base
 
 WORKDIR /app
 
-COPY .yarn ./.yarn
-COPY yarn.lock package.json .yarnrc.yml ./
+COPY package.json package-lock.json .npmrc ./
 COPY packages ./packages
 
-# Alpine's Node.js package does not include Corepack, so expose the vendored
-# Yarn release on PATH.
-RUN ln -s /app/.yarn/releases/yarn-*.cjs /usr/local/bin/yarn
+RUN npm install --global npm@11.20.0
+RUN if [ "$(uname -m)" = "armv7l" ]; then export npm_config_build_from_source=true; fi; \
+    npm run install:server
 
-# Avoiding memory issues with ARMv7
-RUN if [ "$(uname -m)" = "armv7l" ]; then yarn config set taskPoolConcurrency 2; yarn config set networkConcurrency 5; fi
-
-# Focus the workspaces in production mode
-RUN if [ "$(uname -m)" = "armv7l" ]; then npm_config_build_from_source=true yarn workspaces focus @actual-app/sync-server --production; else yarn workspaces focus @actual-app/sync-server --production; fi
-
-# Dereference yarn's workspace:* symlinks so the prod stage can copy just node_modules.
+# Dereference workspace links so the runtime image only needs node_modules.
 RUN cp -RL node_modules node_modules.real \
     && rm -rf node_modules \
     && mv node_modules.real node_modules

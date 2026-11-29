@@ -265,7 +265,7 @@ await group('Remove used release notes', async () => {
 });
 
 await group('Format generated files', async () => {
-  await exec(`yarn exec oxfmt ${blogPath} ${releasesPath}`, {
+  await exec(`npm exec -- oxfmt ${blogPath} ${releasesPath}`, {
     stdio: 'inherit',
   });
 });

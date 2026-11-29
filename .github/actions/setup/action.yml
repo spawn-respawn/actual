@@ -11,7 +11,7 @@ inputs:
     required: false
     default: 'true'
   cache:
-    description: 'Whether to restore and save dependency and Lage caches, default true'
+    description: 'Whether to restore and save npm download and Lage caches, default true'
     required: false
     default: 'true'
 
@@ -23,30 +23,20 @@ runs:
       with:
         node-version: 24
         package-manager-cache: false
-    - name: Install yarn
-      run: npm install -g yarn
+    - name: Install npm
+      run: npm install --global npm@11.20.0
       shell: bash
-      if: ${{ env.ACT }}
-    - name: Get Node version
-      id: get-node
-      run: echo "version=$(node -v)" >> "$GITHUB_OUTPUT"
-      shell: bash
-    - name: Cache
+    - name: Cache npm downloads
       uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
       if: ${{ inputs.cache == 'true' }}
-      id: cache
       with:
-        path: ${{ format('{0}/**/node_modules', inputs.working-directory) }}
-        key: yarn-v1-${{ runner.os }}-${{ steps.get-node.outputs.version }}-${{ hashFiles(format('{0}/**/yarn.lock', inputs.working-directory)) }}
-    - name: Cache Yarn download cache
-      uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-      if: ${{ inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true' }}
-      with:
-        path: ${{ format('{0}/.yarn/cache', inputs.working-directory) }}
-        key: yarn-dl-${{ runner.os }}-${{ steps.get-node.outputs.version }}-${{ hashFiles(format('{0}/**/yarn.lock', inputs.working-directory)) }}
-        restore-keys: |
-          yarn-dl-${{ runner.os }}-${{ steps.get-node.outputs.version }}-
-          yarn-dl-${{ runner.os }}-
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory)) }}
+        restore-keys: npm-${{ runner.os }}-
+    - name: Install
+      working-directory: ${{ inputs.working-directory }}
+      run: npm ci
+      shell: bash
     - name: Ensure Lage cache directory exists
       run: mkdir -p "$WORKING_DIRECTORY/node_modules/.cache/lage"
       shell: bash
@@ -60,11 +50,6 @@ runs:
         key: lage-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
         restore-keys: |
           lage-${{ runner.os }}-${{ github.job }}-
-    - name: Install
-      working-directory: ${{ inputs.working-directory }}
-      run: yarn --immutable
-      shell: bash
-      if: steps.cache.outputs.cache-hit != 'true'
     - name: Download translations
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:

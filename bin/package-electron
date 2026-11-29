@@ -51,35 +51,27 @@ fi
 
 export NODE_OPTIONS="--max-old-space-size=4096"
 
-yarn workspace @actual-app/crdt build
-yarn workspace plugins-service build
-yarn workspace @actual-app/core build:node
-yarn workspace @actual-app/web build --mode=desktop # electron specific build
+npm run build --workspace=@actual-app/crdt
+npm run build --workspace=plugins-service
+npm run build:node --workspace=@actual-app/core
+npm run build --workspace=@actual-app/web -- --mode=desktop # electron specific build
 
 # required for running the sync-server server
-yarn build:browser
-yarn workspace @actual-app/sync-server build
+npm run build:browser
+npm run build --workspace=@actual-app/sync-server
 
 # Emit @actual-app/core declarations so desktop-electron (which includes typings/window.ts) can build
-yarn workspace @actual-app/core exec tsgo -p tsconfig.json
+npm exec --workspace=@actual-app/core -- tsgo -p tsconfig.json
 
-yarn workspace desktop-electron update-client
+npm run update-client --workspace=desktop-electron
 
-(
-    cd packages/desktop-electron;
-    yarn clean;
+npm run clean --workspace=desktop-electron
 
-    if [ $SKIP_EXE_BUILD == true ]; then
-        echo "Building the dist"
-        yarn build:dist
-        echo "Skipping exe build"
-    else
-      if [ "$RELEASE" == "production" ]; then
-          yarn build
-
-          echo "Created release"
-      else
-          yarn build
-      fi
+if [ "$SKIP_EXE_BUILD" == true ]; then
+    npm run build:dist --workspace=desktop-electron
+else
+    npm run build --workspace=desktop-electron
+    if [ "$RELEASE" == "production" ]; then
+        echo "Created release"
     fi
-)
+fi

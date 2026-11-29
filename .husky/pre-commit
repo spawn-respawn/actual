@@ -1,1 +1,1 @@
-yarn nano-staged
+npm exec -- nano-staged

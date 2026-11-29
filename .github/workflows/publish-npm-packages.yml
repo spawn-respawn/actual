@@ -32,11 +32,11 @@ jobs:
         if: github.event_name != 'push'
         run: |
           # Get new nightly versions
-          NEW_CORE_VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/loot-core/package.json --type nightly)
-          NEW_WEB_VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/desktop-client/package.json --type nightly)
-          NEW_SYNC_VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/sync-server/package.json --type nightly)
-          NEW_API_VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/api/package.json --type nightly)
-          NEW_CLI_VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/cli/package.json --type nightly)
+          NEW_CORE_VERSION=$(npm exec --workspace=@actual-app/ci-actions -- tsx bin/get-next-package-version.ts --package-json ./packages/loot-core/package.json --type nightly)
+          NEW_WEB_VERSION=$(npm exec --workspace=@actual-app/ci-actions -- tsx bin/get-next-package-version.ts --package-json ./packages/desktop-client/package.json --type nightly)
+          NEW_SYNC_VERSION=$(npm exec --workspace=@actual-app/ci-actions -- tsx bin/get-next-package-version.ts --package-json ./packages/sync-server/package.json --type nightly)
+          NEW_API_VERSION=$(npm exec --workspace=@actual-app/ci-actions -- tsx bin/get-next-package-version.ts --package-json ./packages/api/package.json --type nightly)
+          NEW_CLI_VERSION=$(npm exec --workspace=@actual-app/ci-actions -- tsx bin/get-next-package-version.ts --package-json ./packages/cli/package.json --type nightly)
 
           # Set package versions
           npm version $NEW_CORE_VERSION --no-git-tag-version --workspace=@actual-app/core --no-workspaces-update
@@ -45,37 +45,33 @@ jobs:
           npm version $NEW_API_VERSION --no-git-tag-version --workspace=@actual-app/api --no-workspaces-update
           npm version $NEW_CLI_VERSION --no-git-tag-version --workspace=@actual-app/cli --no-workspaces-update
 
-      - name: Yarn install
-        if: github.event_name != 'push'
-        run: |
-          # Required after nightly `npm version` updates workspace manifests.
-          yarn install
+          node bin/workspace-dependencies.mjs --sync
 
       - name: Pack the core package
         run: |
-          yarn workspace @actual-app/core pack --filename @actual-app/core.tgz
+          npm pack --workspace=@actual-app/core --pack-destination packages/loot-core
 
       - name: Build Server & Web
-        run: yarn build:server
+        run: npm run build:server
 
       - name: Pack the web and server packages
         run: |
-          yarn workspace @actual-app/web pack --filename @actual-app/web.tgz
-          yarn workspace @actual-app/sync-server pack --filename @actual-app/sync-server.tgz
+          npm pack --workspace=@actual-app/web --pack-destination packages/desktop-client
+          npm pack --workspace=@actual-app/sync-server --pack-destination packages/sync-server
 
       - name: Build API
-        run: yarn build:api
+        run: npm run build:api
 
       - name: Pack the api package
         run: |
-          yarn workspace @actual-app/api pack --filename @actual-app/api.tgz
+          npm pack --workspace=@actual-app/api --pack-destination packages/api
 
       - name: Build CLI
-        run: yarn workspace @actual-app/cli build
+        run: npm run build:cli
 
       - name: Pack the cli package
         run: |
-          yarn workspace @actual-app/cli pack --filename @actual-app/cli.tgz
+          npm pack --workspace=@actual-app/cli --pack-destination packages/cli
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -83,11 +79,11 @@ jobs:
         with:
           name: npm-packages
           path: |
-            packages/loot-core/@actual-app/core.tgz
-            packages/desktop-client/@actual-app/web.tgz
-            packages/sync-server/@actual-app/sync-server.tgz
-            packages/api/@actual-app/api.tgz
-            packages/cli/@actual-app/cli.tgz
+            packages/loot-core/actual-app-core-*.tgz
+            packages/desktop-client/actual-app-web-*.tgz
+            packages/sync-server/actual-app-sync-server-*.tgz
+            packages/api/actual-app-api-*.tgz
+            packages/cli/actual-app-cli-*.tgz
 
   publish:
     # must use GitHub hosted runners as NPM will not allow publishing from
@@ -119,20 +115,20 @@ jobs:
 
       - name: Publish Core
         run: |
-          npm publish loot-core/@actual-app/core.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
+          npm publish ./loot-core/actual-app-core-*.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
 
       - name: Publish Web
         run: |
-          npm publish desktop-client/@actual-app/web.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
+          npm publish ./desktop-client/actual-app-web-*.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
 
       - name: Publish Sync-Server
         run: |
-          npm publish sync-server/@actual-app/sync-server.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
+          npm publish ./sync-server/actual-app-sync-server-*.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
 
       - name: Publish API
         run: |
-          npm publish api/@actual-app/api.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
+          npm publish ./api/actual-app-api-*.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
 
       - name: Publish CLI
         run: |
-          npm publish cli/@actual-app/cli.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}
+          npm publish ./cli/actual-app-cli-*.tgz --access public ${NPM_DIST_TAG:+--tag "$NPM_DIST_TAG"}

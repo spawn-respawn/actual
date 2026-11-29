@@ -8,16 +8,16 @@
   "scripts": {
     "sync:ios": "cap sync ios",
     "sync:android": "cap sync android",
-    "build:ios": "yarn sync:ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -archivePath ./build/App.xcarchive archive CODE_SIGN_IDENTITY=\"\" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO",
-    "build:android": "yarn sync:android && cd android/ && ./gradlew assembleDebug && cp ./app/build/outputs/apk/debug/app-debug.apk ../build/",
-    "release:ios": "yarn sync:ios && cap build ios",
-    "release:android": "yarn sync:android && cap build android",
-    "build": "yarn build:ios && yarn build:android",
-    "start:ios": "yarn build:ios && cap run ios --live-reload --port 3001",
-    "start:android": "yarn build:android && cap run android --live-reload --port 3001"
+    "build:ios": "npm run sync:ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -archivePath ./build/App.xcarchive archive CODE_SIGN_IDENTITY=\"\" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO",
+    "build:android": "npm run sync:android && cd android/ && ./gradlew assembleDebug && cp ./app/build/outputs/apk/debug/app-debug.apk ../build/",
+    "release:ios": "npm run sync:ios && cap build ios",
+    "release:android": "npm run sync:android && cap build android",
+    "build": "npm run build:ios && npm run build:android",
+    "start:ios": "npm run build:ios && cap run ios --live-reload --port 3001",
+    "start:android": "npm run build:android && cap run android --live-reload --port 3001"
   },
   "dependencies": {
-    "@actual-app/web": "workspace:*",
+    "@actual-app/web": "26.9.0",
     "@capacitor/android": "^8.4.2",
     "@capacitor/core": "^8.4.2",
     "@capacitor/ios": "^8.4.2",

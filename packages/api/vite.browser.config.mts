@@ -36,7 +36,7 @@ function embeddedAssets(): Plugin {
 // `?worker&inline`, so Vite builds it as an IIFE sub-bundle and inlines it as a
 // Blob URL inside browser.js — consumer bundlers never see a worker entry to
 // re-bundle. `nodePolyfills` sits at the top level so its node-stdlib aliases
-// and (via our patch) its global-shim injection reach the worker sub-build.
+// reach the worker sub-build. Configure global injection separately for workers.
 export default defineConfig({
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
@@ -64,6 +64,15 @@ export default defineConfig({
   ],
   worker: {
     format: 'iife',
+    rolldownOptions: {
+      transform: {
+        inject: {
+          Buffer: ['vite-plugin-node-polyfills/shims/buffer', 'Buffer'],
+          global: ['vite-plugin-node-polyfills/shims/global', 'global'],
+          process: ['vite-plugin-node-polyfills/shims/process', 'process'],
+        },
+      },
+    },
     plugins: () => [embeddedAssets(), peggyLoader()],
   },
   build: {

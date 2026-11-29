@@ -8,8 +8,8 @@ import while the legacy server can still write to the source budget.
 From the repository root, build the browser bundle if it is not already built:
 
 ```bash
-corepack yarn build:browser
-corepack yarn workspace @actual-app/cloudflare-server run start:spa-demo
+npm run build:browser
+npm run start:spa-demo --workspace=@actual-app/cloudflare-server
 ```
 
 Open http://127.0.0.1:4325 and select **Try the demo**. Astro serves the original
@@ -23,8 +23,8 @@ Use the repo's Node version (24.18.1), or Node 22.23.4 or newer. From the
 repository root:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server run migrations:local
-corepack yarn workspace @actual-app/cloudflare-server run start:astro
+npm run migrations:local --workspace=@actual-app/cloudflare-server
+npm run start:astro --workspace=@actual-app/cloudflare-server
 ```
 
 Open http://127.0.0.1:4322 and sign in with `development-token`. Astro uses the
@@ -57,6 +57,16 @@ For cover actions, add `"action":"cover"` and omit `amount` to cover as much as
 possible, or pass a positive amount in cents for a partial cover. The API
 returns the amount actually moved. An unavailable move returns `409` without
 changing allocations; none of these actions changes bank transactions.
+Open **Manage categories** from the budget grid to maintain its categories and
+groups. Use `GET /api/budget/categories` to list them, or `POST` to that path
+with the bearer token and a change such as
+`{"entity":"group","operation":"create","name":"Household"}`. Supported
+operations are `create`, `rename`, `hide`, `show`, `up`, `down`, `delete`, and
+`move` (categories only). Changes to existing items take `id`; category
+creation and moves take `groupId`. To delete a category with history, use
+**Reassign and delete**, or pass `transferId` with the `delete` operation.
+The destination must be a category of the same type. Only empty expense groups
+can be deleted.
 These endpoints are on the Astro server, not the separate API Worker.
 
 This is a local single-owner prototype, not a full Actual replacement. Do
@@ -80,15 +90,15 @@ checked-in test budget into the local database. Import replaces the local D1
 budget; skip it if you already have data you want to keep.
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server migrations:local
-corepack yarn workspace @actual-app/cloudflare-server import:sqlite -- packages/api/mocks/budgets/test-budget/db.sqlite
-corepack yarn workspace @actual-app/cloudflare-server start --port 8788
+npm run migrations:local --workspace=@actual-app/cloudflare-server
+npm run import:sqlite --workspace=@actual-app/cloudflare-server -- packages/api/mocks/budgets/test-budget/db.sqlite
+npm run start --workspace=@actual-app/cloudflare-server -- --port 8788
 ```
 
 In a second terminal, serve the web app separately:
 
 ```bash
-CLOUDFLARE_DEV_ORIGIN=http://127.0.0.1:8788 BROWSER=none corepack yarn start
+CLOUDFLARE_DEV_ORIGIN=http://127.0.0.1:8788 BROWSER=none npm start
 ```
 
 Open http://localhost:3001 in a fresh browser profile and enter
@@ -103,7 +113,7 @@ worker and its SQLite/Wasm assets for its local budget copy.
 Create the production D1 database and record its ID:
 
 ```bash
-corepack yarn wrangler d1 create actual-cloudflare-server
+npm exec -- wrangler d1 create actual-cloudflare-server
 ```
 
 Replace the production `database_id` in `wrangler.jsonc`, then apply the
@@ -111,9 +121,9 @@ migrations and secret. The production token must be at least 32 characters and
 must not be committed:
 
 ```bash
-corepack yarn wrangler d1 migrations apply DB --remote --env production --config packages/cloudflare-server/wrangler.jsonc
-corepack yarn wrangler secret put SINGLE_USER_TOKEN --env production --config packages/cloudflare-server/wrangler.jsonc
-corepack yarn deploy:cloudflare
+npm exec -- wrangler d1 migrations apply DB --remote --env production --config packages/cloudflare-server/wrangler.jsonc
+npm exec -- wrangler secret put SINGLE_USER_TOKEN --env production --config packages/cloudflare-server/wrangler.jsonc
+npm run deploy:cloudflare
 ```
 
 Serve a separate `@actual-app/web` browser build with COOP/COEP headers and
@@ -125,7 +135,7 @@ command does not publish the frontend or configure that routing.
 Create and verify a backup immediately before a remote import:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server backup:d1 backups/pre-cutover.sql --remote
+npm run backup:d1 --workspace=@actual-app/cloudflare-server -- backups/pre-cutover.sql --remote
 ```
 
 Keep both `pre-cutover.sql` and `pre-cutover.sql.sha256` outside the repository.
@@ -137,7 +147,7 @@ Stop all legacy writers, copy the source database to a protected location, and
 run the remote importer with the verified backup path:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server run import:sqlite -- /path/to/account.sqlite --remote --backup=backups/pre-cutover.sql
+npm run import:sqlite --workspace=@actual-app/cloudflare-server -- /path/to/account.sqlite --remote --backup=backups/pre-cutover.sql
 ```
 
 The importer validates source foreign keys, stages all rows under an import ID,

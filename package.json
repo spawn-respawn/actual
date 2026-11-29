@@ -12,62 +12,60 @@
     "type": "git",
     "url": "git@github.com:actualbudget/actual.git"
   },
-  "workspaces": {
-    "packages": [
-      "packages/*"
-    ]
-  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "start": "yarn start:browser",
-    "start:server": "yarn workspace @actual-app/sync-server start",
-    "start:server-monitor": "yarn workspace @actual-app/sync-server start-monitor",
-    "start:server-dev": "NODE_ENV=development BROWSER_OPEN=localhost:5006 yarn npm-run-all --parallel 'start:server-monitor' 'start'",
-    "start:desktop": "yarn desktop-dependencies && npm-run-all --parallel 'start:desktop-*'",
-    "start:docs": "yarn workspace docs start",
+    "start": "npm run start:browser",
+    "start:server": "npm run start --workspace=@actual-app/sync-server",
+    "start:server-monitor": "npm run start-monitor --workspace=@actual-app/sync-server",
+    "start:server-dev": "NODE_ENV=development BROWSER_OPEN=localhost:5006 npm-run-all --parallel 'start:server-monitor' 'start'",
+    "start:desktop": "npm run desktop-dependencies && npm-run-all --parallel 'start:desktop-*'",
+    "start:docs": "npm run start --workspace=docs",
     "desktop-dependencies": "npm-run-all --parallel rebuild-electron build:plugins-service",
-    "start:desktop-node": "yarn workspace @actual-app/core watch:node",
-    "start:desktop-client": "yarn workspace @actual-app/web watch",
-    "start:desktop-server-client": "yarn workspace @actual-app/web build:browser",
-    "start:desktop-electron": "yarn workspace desktop-electron watch",
+    "start:desktop-node": "npm run watch:node --workspace=@actual-app/core",
+    "start:desktop-client": "npm run watch --workspace=@actual-app/web",
+    "start:desktop-server-client": "npm run build:browser --workspace=@actual-app/web",
+    "start:desktop-electron": "npm run watch --workspace=desktop-electron",
     "start:browser": "npm-run-all --parallel 'start:browser-*' 'start:service-plugins'",
-    "start:service-plugins": "yarn workspace plugins-service watch",
-    "start:browser-frontend": "yarn workspace @actual-app/web start:browser",
-    "start:storybook": "yarn workspace @actual-app/components start:storybook",
+    "start:service-plugins": "npm run watch --workspace=plugins-service",
+    "start:browser-frontend": "npm run start:browser --workspace=@actual-app/web",
+    "start:storybook": "npm run start:storybook --workspace=@actual-app/components",
     "build": "lage build",
-    "start:ios": "yarn build:browser && yarn workspace mobile-client start:ios",
-    "start:android": "yarn build:browser && yarn workspace mobile-client start:android",
-    "build:server": "yarn build:browser && yarn workspace @actual-app/sync-server build",
+    "start:ios": "npm run build:browser && npm run start:ios --workspace=mobile-client",
+    "start:android": "npm run build:browser && npm run start:android --workspace=mobile-client",
+    "build:server": "npm run build:browser && npm run build --workspace=@actual-app/sync-server",
     "build:browser": "./bin/package-browser",
     "build:desktop": "./bin/package-electron",
-    "build:plugins-service": "yarn workspace plugins-service build",
-    "build:api": "yarn build --scope=@actual-app/api",
-    "build:mobile": "yarn build --scope=mobile-client",
-    "build:cli": "yarn build --scope=@actual-app/cli",
-    "build:cloudflare": "yarn workspace @actual-app/cloudflare-server build",
-    "build:docs": "yarn workspace docs build",
-    "build:storybook": "yarn workspace @actual-app/components build:storybook",
-    "deploy:docs": "yarn workspace docs deploy",
-    "deploy:cloudflare": "yarn workspace @actual-app/cloudflare-server deploy",
-    "generate:i18n": "yarn workspace @actual-app/web generate:i18n",
+    "build:plugins-service": "npm run build --workspace=plugins-service",
+    "build:api": "npm run build -- --scope=@actual-app/api",
+    "build:mobile": "npm run build -- --scope=mobile-client",
+    "build:cli": "npm run build -- --scope=@actual-app/cli",
+    "build:cloudflare": "npm run build --workspace=@actual-app/cloudflare-server",
+    "build:docs": "npm run build --workspace=docs",
+    "build:storybook": "npm run build:storybook --workspace=@actual-app/components",
+    "deploy:docs": "npm run deploy --workspace=docs",
+    "deploy:cloudflare": "npm run deploy --workspace=@actual-app/cloudflare-server",
+    "generate:i18n": "npm run generate:i18n --workspace=@actual-app/web",
     "generate:release-notes": "node ./bin/release-note-generator.mts",
     "test": "lage test --continue",
     "test:debug": "lage test --no-cache --continue",
-    "e2e": "yarn workspace @actual-app/web run e2e",
-    "e2e:desktop": "yarn build:desktop --skip-exe-build --skip-translations && yarn workspace desktop-electron e2e",
-    "playwright": "yarn workspace @actual-app/web run playwright",
-    "vrt": "yarn workspace @actual-app/web run vrt",
+    "e2e": "npm run e2e --workspace=@actual-app/web --",
+    "e2e:desktop": "npm run build:desktop -- --skip-exe-build --skip-translations && npm run e2e --workspace=desktop-electron --",
+    "playwright": "npm run playwright --workspace=@actual-app/web --",
+    "vrt": "npm run vrt --workspace=@actual-app/web --",
     "vrt:docker": "./bin/run-vrt",
     "rebuild-electron": "./node_modules/.bin/electron-rebuild -m ./packages/desktop-electron -o better-sqlite3,bcrypt,argon2 --build-from-source -f",
-    "rebuild-node": "yarn workspace @actual-app/core rebuild",
+    "rebuild-node": "npm run rebuild --workspace=@actual-app/core",
     "lint": "oxfmt --check . && oxlint --type-aware --quiet",
     "lint:fix": "oxfmt . && oxlint --fix --type-aware --quiet",
     "knip": "knip",
-    "install:server": "yarn workspaces focus @actual-app/sync-server --production",
-    "constraints": "yarn constraints",
+    "install:server": "npm ci --omit=dev --workspace=@actual-app/sync-server",
+    "constraints": "node bin/workspace-dependencies.mjs",
     "typecheck": "tsgo -p tsconfig.root.json --noEmit && lage typecheck",
     "check:tsconfig-references": "workspaces-to-typescript-project-references --check",
     "sync:tsconfig-references": "workspaces-to-typescript-project-references",
-    "prepare": "husky"
+    "prepare": "node -e \"if (!process.env.CI && process.env.NODE_ENV !== 'production') require('husky').default()\""
   },
   "devDependencies": {
     "@monorepo-utils/workspaces-to-typescript-project-references": "^2.11.0",
@@ -75,7 +73,6 @@
     "@types/node": "^22.20.1",
     "@types/prompts": "^2.4.9",
     "@typescript/native-preview": "beta",
-    "@yarnpkg/types": "^4.0.1",
     "eslint": "^10.7.0",
     "eslint-plugin-perfectionist": "^5.10.0",
     "eslint-plugin-typescript-paths": "^0.0.33",
@@ -86,41 +83,19 @@
     "nano-staged": "^1.0.2",
     "npm-run-all": "^4.1.5",
     "oxfmt": "^0.59.0",
-    "oxlint": "^1.74.0",
+    "oxlint": "1.74.0",
     "oxlint-tsgolint": "^0.25.0",
     "p-limit": "^7.3.0",
     "prompts": "^2.4.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"
   },
-  "dependenciesMeta": {
-    "argon2": {
-      "built": true
-    },
-    "bcrypt": {
-      "built": true
-    },
-    "better-sqlite3": {
-      "built": true
-    },
-    "electron": {
-      "built": true
-    },
-    "esbuild": {
-      "built": true
-    },
-    "sharp": {
-      "built": true
-    }
-  },
   "optionalDependencies": {
     "glob-hasher-linux-arm64-gnu": "1.4.2"
   },
-  "resolutions": {
-    "minimatch@3.1.2": "3.1.5",
+  "overrides": {
     "serialize-javascript": "^7.0.5",
     "socks": ">=2.8.3",
-    "vite-plugin-node-polyfills": "patch:vite-plugin-node-polyfills@npm%3A0.28.0#~/.yarn/patches/vite-plugin-node-polyfills-npm-0.28.0-bac39616ee.patch",
     "webpackbar": "^7.0.0"
   },
   "browserslist": [
@@ -129,7 +104,15 @@
   ],
   "engines": {
     "node": ">=22.18.0",
-    "yarn": "^4.9.1"
+    "npm": ">=11.20.0"
   },
-  "packageManager": "yarn@4.17.1"
+  "packageManager": "npm@11.20.0",
+  "allowScripts": {
+    "argon2": true,
+    "bcrypt": true,
+    "better-sqlite3": true,
+    "electron": true,
+    "esbuild": true,
+    "sharp": true
+  }
 }

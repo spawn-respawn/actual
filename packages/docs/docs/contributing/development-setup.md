@@ -7,7 +7,7 @@ This guide will help you set up your development environment for contributing to
 ## Prerequisites
 
 :::tip
-If you prefer not to install Node and Yarn locally, you can use the [Dev Container](#dev-container) or run [Docker Compose](#docker-compose) directly.
+If you prefer not to install Node and npm locally, you can use the [Dev Container](#dev-container) or run [Docker Compose](#docker-compose) directly.
 :::
 
 Before you begin, ensure you have the following installed:
@@ -16,8 +16,7 @@ Before you begin, ensure you have the following installed:
   - Consider using a version manager like [nvm](https://github.com/nvm-sh/nvm) or [asdf](https://asdf-vm.com) to manage multiple Node.js versions.
   - On Windows, during Node.js installation, be sure to select _Automatically install the necessary tools_ from the _Tools for Native Modules_ page. This is required to build better-sqlite3.
 
-- **Yarn**: Version 4.9.1 or greater. Yarn is the package manager used by Actual.
-  - The project uses Yarn 4 workspaces (monorepo structure).
+- **npm**: Version 11.20.0 or newer. Run `npm --version` to check your version.
 
 - **Git**: Required for cloning the repository and version control.
 
@@ -33,26 +32,26 @@ Before you begin, ensure you have the following installed:
 2. Install all dependencies:
 
    ```bash
-   yarn install
+   npm ci
    ```
 
-   This will install dependencies for all packages in the monorepo.
+   This installs the dependencies for every workspace from `package-lock.json`.
 
 3. Verify your setup by running type checking:
    ```bash
-   yarn typecheck
+   npm run typecheck
    ```
 
 ## Dev Container
 
 The repo includes a [`.devcontainer/`](https://github.com/actualbudget/actual/tree/master/.devcontainer) configuration that follows the [Dev Containers spec](https://containers.dev/). Any tool that supports the spec can use it — for example VS Code or Cursor (with the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)), JetBrains IDEs (via Gateway), GitHub Codespaces, or the [`@devcontainers/cli`](https://github.com/devcontainers/cli).
 
-In an editor that supports the spec, open the cloned repo and accept the **Reopen in Container** prompt (or run the equivalent command from your editor's command palette). The container will build, `yarn install` will run automatically via `postCreateCommand`, and you'll be dropped into a shell with the toolchain ready.
+In an editor that supports the spec, open the cloned repo and accept the **Reopen in Container** prompt (or run the equivalent command from your editor's command palette). The container will build, `npm ci` will run automatically via `postCreateCommand`, and you'll be dropped into a shell with the toolchain ready.
 
 To start the dev server, open a terminal inside the container and run:
 
 ```bash
-yarn start
+npm start
 ```
 
 The dev server will be available at `http://localhost:3001/`. Most editors automatically forward the port from the container to your host.
@@ -65,41 +64,41 @@ For other editors, run from the repo root:
 docker compose up --build
 ```
 
-This starts a container that runs `yarn start:browser` on port 3001. Open `http://localhost:3001/` in your browser.
+This starts a container that runs `npm run start:browser` on port 3001. Open `http://localhost:3001/` in your browser.
 
 :::note
-The container mounts your repo at `/app`. If you've already run `yarn install` on your host, the native modules (`better-sqlite3`, `bcrypt`, `electron`, `sharp`) will be compiled for your host OS and won't work inside the Linux container. Either delete `node_modules/` first and let the container reinstall, or run the dev container path above (which rebuilds them automatically).
+The container mounts your repo at `/app`. If you've already run `npm ci` on your host, the native modules (`better-sqlite3`, `bcrypt`, `electron`, `sharp`) will be compiled for your host OS and won't work inside the Linux container. Either delete `node_modules/` first and let the container reinstall, or run the dev container path above (which rebuilds them automatically).
 :::
 
 ## Essential Development Commands
 
-All commands should be run from the **root directory** of the repository. Never run yarn commands from child workspace directories.
+All commands should be run from the **root directory** of the repository. Never run npm run commands from child workspace directories.
 
 ### Type Checking
 
 ```bash
 # Run TypeScript type checking (ALWAYS run before committing)
-yarn typecheck
+npm run typecheck
 ```
 
 ### Linting and Formatting
 
 ```bash
 # Check for linting and formatting issues
-yarn lint
+npm run lint
 
 # Auto-fix linting and formatting issues
-yarn lint:fix
+npm run lint:fix
 ```
 
 ### Testing
 
 ```bash
 # Run all tests across all packages
-yarn test
+npm test
 
 # Run tests without cache (for debugging)
-yarn test:debug
+npm run test:debug
 ```
 
 For more details on testing, see the [Testing Guide](./testing.md).
@@ -108,59 +107,59 @@ For more details on testing, see the [Testing Guide](./testing.md).
 
 ```bash
 # Start browser development server
-yarn start
+npm start
 # or explicitly:
-yarn start:browser
+npm run start:browser
 
 # Start with sync server (for testing sync functionality)
-yarn start:server-dev
+npm run start:server-dev
 
 # Start desktop app development
-yarn start:desktop
+npm run start:desktop
 ```
 
 ### Building
 
 ```bash
 # Build browser version
-yarn build:browser
+npm run build:browser
 
 # Build desktop app
-yarn build:desktop
+npm run build:desktop
 
 # Build API package
-yarn build:api
+npm run build:api
 
 # Build CLI package
-yarn build:cli
+npm run build:cli
 
 # Build sync server
-yarn build:server
+npm run build:server
 ```
 
 ## Workspace Structure
 
-Actual uses Yarn workspaces to manage a monorepo with multiple packages. For detailed information about each package, see the [Project Structure](./project-details/index.md) documentation.
+Actual uses npm workspaces to manage a monorepo with multiple packages. For detailed information about each package, see the [Project Structure](./project-details/index.md) documentation.
 
 ## Running Workspace-Specific Commands
 
 To run commands for a specific workspace, use:
 
 ```bash
-yarn workspace <workspace-name> run <command>
+npm run <command> --workspace=<workspace-name>
 ```
 
 Examples:
 
 ```bash
 # Run tests for @actual-app/core
-yarn workspace @actual-app/core run test
+npm run test --workspace=@actual-app/core
 
 # Start the docs development server
-yarn workspace docs start
+npm run start --workspace=docs
 
 # Build the API package
-yarn workspace @actual-app/api build
+npm run build --workspace=@actual-app/api
 ```
 
 ## Common Development Tasks
@@ -173,33 +172,33 @@ See [Testing Guide](./testing.md).
 
 ```bash
 # Run tests in debug mode (without cache)
-yarn test:debug
+npm run test:debug
 
 # Run E2E tests with headed browser
-yarn workspace @actual-app/web run playwright test --headed --debug accounts.test.ts
+npm run playwright --workspace=@actual-app/web -- test --headed --debug accounts.test.ts
 ```
 
 ### Type Checking
 
-TypeScript uses project references. Always run `yarn typecheck` from the root to check all packages.
+TypeScript uses project references. Always run `npm run typecheck` from the root to check all packages.
 
 ### Building for Production
 
 ```bash
 # Browser build
-yarn build:browser
+npm run build:browser
 
 # Desktop build
-yarn build:desktop
+npm run build:desktop
 
 # API build
-yarn build:api
+npm run build:api
 
 # CLI build
-yarn build:cli
+npm run build:cli
 
 # Sync server build
-yarn build:server
+npm run build:server
 ```
 
 ## Development Workflow
@@ -208,8 +207,8 @@ When making changes:
 
 1. Read relevant files to understand the current implementation
 2. Make focused, incremental changes
-3. Run type checking: `yarn typecheck`
-4. Run linting: `yarn lint:fix`
+3. Run type checking: `npm run typecheck`
+4. Run linting: `npm run lint:fix`
 5. Run relevant tests
 6. Fix any linter errors that are introduced
 
@@ -219,13 +218,13 @@ For more details, see the [Development Workflow](./index.md#development-workflow
 
 If you encounter issues:
 
-- **Type errors**: Run `yarn typecheck` to see all type errors
-- **Linter errors**: Run `yarn lint:fix` to auto-fix many issues
+- **Type errors**: Run `npm run typecheck` to see all type errors
+- **Linter errors**: Run `npm run lint:fix` to auto-fix many issues
 - **Test failures**: See the [Testing Guide](./testing.md) for debugging tips
 - **Build failures**: Clean build artifacts and reinstall dependencies:
   ```bash
   rm -rf packages/*/dist packages/*/lib-dist packages/*/build
-  yarn install
+  npm ci
   ```
 
 For more troubleshooting help, see the [Troubleshooting Guide](./troubleshooting.md).

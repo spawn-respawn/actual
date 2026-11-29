@@ -14,7 +14,7 @@ if (
   args.some(arg => arg !== outputArgument && arg !== '--remote')
 ) {
   throw new Error(
-    'Usage: yarn backup:d1 <backup.sql> [--remote]\n' +
+    'Usage: npm run backup:d1 -- <backup.sql> [--remote]\n' +
       'The backup is verified with a SHA-256 sidecar before the command exits.',
   );
 }

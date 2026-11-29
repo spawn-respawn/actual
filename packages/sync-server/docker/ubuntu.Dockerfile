@@ -5,17 +5,13 @@ RUN apt-get update && apt-get install -y openssl
 
 WORKDIR /app
 
-COPY .yarn ./.yarn
-COPY yarn.lock package.json .yarnrc.yml ./
+COPY package.json package-lock.json .npmrc ./
 COPY packages ./packages
 
-# Avoiding memory issues with ARMv7
-RUN if [ "$(uname -m)" = "armv7l" ]; then yarn config set taskPoolConcurrency 2; yarn config set networkConcurrency 5; fi
+RUN npm install --global npm@11.20.0
+RUN npm run install:server
 
-# Focus the workspaces in production mode
-RUN yarn workspaces focus @actual-app/sync-server --production
-
-# Dereference yarn's workspace:* symlinks so the prod stage can copy just node_modules.
+# Dereference workspace links so the runtime image only needs node_modules.
 RUN cp -RL node_modules node_modules.real \
     && rm -rf node_modules \
     && mv node_modules.real node_modules

@@ -55,20 +55,20 @@
     "typecheck": "tsgo -b && tsc-strict"
   },
   "dependencies": {
-    "@actual-app/core": "workspace:*",
-    "@actual-app/crdt": "workspace:*",
+    "@actual-app/core": "26.9.0",
+    "@actual-app/crdt": "3.1.1",
     "better-sqlite3": "^12.11.1",
     "compare-versions": "^6.1.1",
     "uuid": "^14.0.1"
   },
   "devDependencies": {
-    "@actual-app/vite-plugin-peggy": "workspace:*",
+    "@actual-app/vite-plugin-peggy": "0.0.0",
     "@playwright/test": "1.61.1",
     "@typescript/native-preview": "beta",
     "rollup-plugin-visualizer": "^7.0.1",
     "typescript-strict-plugin": "^2.4.4",
     "vite": "^8.1.5",
-    "vite-plugin-node-polyfills": "patch:vite-plugin-node-polyfills@npm%3A0.28.0#~/.yarn/patches/vite-plugin-node-polyfills-npm-0.28.0-bac39616ee.patch",
+    "vite-plugin-node-polyfills": "0.28.0",
     "vitest": "^4.1.10"
   },
   "engines": {

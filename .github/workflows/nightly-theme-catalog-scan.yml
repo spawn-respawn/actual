@@ -26,7 +26,7 @@ jobs:
         with:
           download-translations: 'false'
       - name: Validate themes
-        run: yarn workspace @actual-app/web validate:theme-catalog
+        run: npm run validate:theme-catalog --workspace=@actual-app/web
 
   notify-failure:
     name: Notify Discord on failure

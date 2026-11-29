@@ -18,9 +18,12 @@ runs:
     - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
       with:
         node-version: 24
+    - name: Install npm
+      run: npm install --global npm@11.20.0
+      shell: bash
     - name: Install dependencies
       shell: bash
-      run: yarn workspaces focus actual @actual-app/ci-actions
+      run: npm ci --workspace=@actual-app/ci-actions --include-workspace-root
     - name: Generate release notes
       shell: bash
       env:

@@ -67,14 +67,14 @@ To import an Actual SQLite database into the local D1 database, first stop any
 writer that is using the source budget and run this from the repository root:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server run import:sqlite -- /path/to/db.sqlite
+npm run import:sqlite --workspace=@actual-app/cloudflare-server -- /path/to/db.sqlite
 ```
 
 The command is local-only by default. Use `--remote` only after applying the
 production migrations and creating a verified backup:
 
 ```bash
-corepack yarn workspace @actual-app/cloudflare-server run import:sqlite -- /path/to/db.sqlite --remote --backup=/path/to/pre-cutover.sql
+npm run import:sqlite --workspace=@actual-app/cloudflare-server -- /path/to/db.sqlite --remote --backup=/path/to/pre-cutover.sql
 ```
 
 The source SQLite file is opened read-only. The importer creates a verified
@@ -87,10 +87,10 @@ For a production deployment, create the D1 database, put its ID in
 single-user token as a Wrangler secret:
 
 ```bash
-corepack yarn wrangler d1 create actual-cloudflare-server
-corepack yarn wrangler d1 migrations apply DB --remote --env production --config packages/cloudflare-server/wrangler.jsonc
-corepack yarn wrangler secret put SINGLE_USER_TOKEN --env production --config packages/cloudflare-server/wrangler.jsonc
-corepack yarn deploy:cloudflare
+npm exec -- wrangler d1 create actual-cloudflare-server
+npm exec -- wrangler d1 migrations apply DB --remote --env production --config packages/cloudflare-server/wrangler.jsonc
+npm exec -- wrangler secret put SINGLE_USER_TOKEN --env production --config packages/cloudflare-server/wrangler.jsonc
+npm run deploy:cloudflare
 ```
 
 The browser import uses the same authenticated `/budget/import` endpoint when

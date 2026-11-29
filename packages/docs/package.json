@@ -30,7 +30,7 @@
     "unist-util-visit-parents": "^6.0.2"
   },
   "devDependencies": {
-    "@actual-app/ci-actions": "workspace:*",
+    "@actual-app/ci-actions": "*",
     "@docusaurus/module-type-aliases": "^3.10.2",
     "@docusaurus/types": "^3.10.2",
     "@types/react": "^19.2.17"

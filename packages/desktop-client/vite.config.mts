@@ -162,8 +162,10 @@ const lootCoreBackend = (): Plugin => ({
   name: 'loot-core-backend',
   configureServer(server) {
     const child: ChildProcess = spawn(
-      'yarn',
+      'npm',
       [
+        'exec',
+        '--',
         'vite',
         'build',
         '--config',

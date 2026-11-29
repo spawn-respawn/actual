@@ -23,7 +23,7 @@ if (
   (isRemote && !backupPath)
 ) {
   throw new Error(
-    'Usage: yarn import:sqlite <sqlite-file> [--remote] [--backup=<backup.sql>]\n' +
+    'Usage: npm run import:sqlite -- <sqlite-file> [--remote] [--backup=<backup.sql>]\n' +
       'Remote imports require a verified backup path and target the production D1 database.',
   );
 }

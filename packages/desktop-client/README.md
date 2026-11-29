@@ -10,16 +10,16 @@ Running against the local server:
 
 ```sh
 # Start the development server
-yarn start
+npm start
 
 # Run against the local server (localhost:3001)
-yarn e2e
+npm run e2e
 ```
 
 Running against a remote server:
 
 ```sh
-E2E_START_URL=http://my-remote-server.com yarn e2e
+E2E_START_URL=http://my-remote-server.com npm run e2e
 ```
 
 ### Visual regression
@@ -35,7 +35,7 @@ Prerequisites:
 First start a dev instance:
 
 ```sh
-HTTPS=true yarn start
+HTTPS=true npm start
 ```
 
 or using the dev container:
@@ -48,17 +48,17 @@ Note the network IP address and port the dev instance is listening on.
 
 Next, navigate to the root of your project folder, run the standardized docker container, and launch the visual regression tests from within it.
 
-Run via yarn:
+Run with npm:
 
 ```sh
 # By default, this connects to https://localhost:3001
-yarn vrt:docker
+npm run vrt:docker
 
     # To use a different ip and port:
-    yarn vrt:docker --e2e-start-url https://ip:port
+    npm run vrt:docker -- --e2e-start-url https://ip:port
 
     # To update snapshots, use the following command:
-    yarn vrt:docker --e2e-start-url https://ip:port --update-snapshots
+    npm run vrt:docker -- --e2e-start-url https://ip:port --update-snapshots
 ```
 
 Run manually:
@@ -72,10 +72,10 @@ docker run --rm --network host -v $(pwd):/work/ -w /work/ -it mcr.microsoft.com/
 
 # Once inside the docker container, run the VRT tests: important - they MUST be ran against a HTTPS server.
 # Use the ip and port noted earlier
-E2E_START_URL=https://ip:port yarn vrt
+E2E_START_URL=https://ip:port npm run vrt
 
     # To update snapshots, use the following command:
-    E2E_START_URL=https://ip:port yarn vrt --update-snapshots
+    E2E_START_URL=https://ip:port npm run vrt -- --update-snapshots
 ```
 
 #### Running against a remote server
@@ -85,14 +85,14 @@ You can also run the tests against a remote server by passing the URL:
 Run in standardized docker container:
 
 ```sh
-E2E_START_URL=https://my-remote-server.com yarn vrt:docker
+E2E_START_URL=https://my-remote-server.com npm run vrt:docker
 
     # Or pass in server URL as argument
-    yarn vrt:docker --e2e-start-url https://my-remote-server.com
+    npm run vrt:docker -- --e2e-start-url https://my-remote-server.com
 ```
 
 Run locally:
 
 ```sh
-E2E_START_URL=https://my-remote-server.com yarn vrt
+E2E_START_URL=https://my-remote-server.com npm run vrt
 ```

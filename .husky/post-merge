@@ -1,7 +1,9 @@
 #!/bin/sh
-# Run yarn install after pulling/merging (if yarn.lock changed)
+# Run npm ci after pulling/merging (if package-lock.json changed)
 
-if git diff --name-only ORIG_HEAD HEAD | grep -q "^yarn.lock$"; then
-  echo "yarn.lock changed — running yarn install..."
-  yarn install
+[ -f package-lock.json ] || exit 0
+
+if git diff --name-only ORIG_HEAD HEAD | grep -q "^package-lock\.json$"; then
+  echo "package-lock.json changed — running npm ci..."
+  npm ci
 fi

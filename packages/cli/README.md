@@ -193,10 +193,10 @@ If you're working on the CLI within the monorepo:
 
 ```bash
 # 1. Build the CLI
-yarn build:cli
+npm run build:cli
 
 # 2. Start a local sync server (in a separate terminal)
-yarn start:server-dev
+npm run start:server-dev
 
 # 3. Open http://localhost:5006 in your browser, create a budget,
 #    then find the Sync ID in Settings → Advanced → Sync ID

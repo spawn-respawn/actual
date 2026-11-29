@@ -6,7 +6,7 @@ A password reset feature is available from version 23.4.2.
 
 ## If `actual-server` is installed on the host
 
-The deployed server environment may not have Yarn available, so the existing npm script
+The deployed server environment can use the npm script, which
 is still the simplest reset path there:
 
 ```sh
@@ -23,7 +23,7 @@ If you are running the sync server from a source checkout instead of the deploye
 run the workspace script from the repository root:
 
 ```sh
-yarn workspace @actual-app/sync-server reset-password
+npm run reset-password --workspace=@actual-app/sync-server
 ```
 
 ## From a Docker Container

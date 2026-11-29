@@ -29,17 +29,6 @@ allow() {
 # deny, not silently allow.
 cmd=$(printf '%s' "$input" | jq -re '.command // empty') ||
   deny "Invalid Cursor hook payload: could not read .command."
-cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
-
-# Cursor passes cwd rather than a literal `cd packages/...`, so catch
-# yarn-run-from-a-workspace here before delegating.
-case "$cwd" in
-  "$ROOT"/packages | "$ROOT"/packages/*)
-    case "$cmd" in
-      yarn* | *" yarn "*)
-        deny "Run yarn from the repo root, not a child workspace (AGENTS.md). Use 'yarn workspace <name> <cmd>' from $ROOT." ;;
-    esac ;;
-esac
 
 # Delegate the git-safety checks to the shared guard (reads .tool_input.command).
 # Fail closed: deny on a block (exit 2) AND on any unexpected guard failure.

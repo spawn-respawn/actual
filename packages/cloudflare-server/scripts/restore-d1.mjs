@@ -14,7 +14,7 @@ if (
   args.some(arg => arg !== inputArgument && arg !== '--remote')
 ) {
   throw new Error(
-    'Usage: yarn restore:d1 <backup.sql> [--remote]\n' +
+    'Usage: npm run restore:d1 -- <backup.sql> [--remote]\n' +
       'The required SHA-256 sidecar prevents restoring a changed backup.',
   );
 }

@@ -5,28 +5,11 @@ RUN apt-get update && apt-get install -y openssl
 
 WORKDIR /app
 
-# Copy only the files needed for installing dependencies
-COPY .yarn ./.yarn
-COPY yarn.lock package.json .yarnrc.yml tsconfig.json lage.config.js ./
-COPY packages/api/package.json packages/api/package.json
-COPY packages/component-library/package.json packages/component-library/package.json
-COPY packages/crdt/package.json packages/crdt/package.json
-COPY packages/desktop-client/package.json packages/desktop-client/package.json
-COPY packages/desktop-electron/package.json packages/desktop-electron/package.json
-COPY packages/eslint-plugin-actual/package.json packages/eslint-plugin-actual/package.json
-COPY packages/loot-core/package.json packages/loot-core/package.json
-COPY packages/sync-server/package.json packages/sync-server/package.json
-COPY packages/plugins-service/package.json packages/plugins-service/package.json
+COPY package.json package-lock.json .npmrc tsconfig.json lage.config.js ./
+COPY bin ./bin
+COPY packages ./packages
 
-COPY ./bin/package-browser ./bin/package-browser
-
-RUN yarn install
-
-FROM deps AS builder
-
-WORKDIR /app
-
-COPY packages/ ./packages/
+RUN npm install --global npm@11.20.0 && CI=true npm ci
 
 # Increase memory limit for the build process to 8GB
 ENV NODE_OPTIONS=--max_old_space_size=8192
@@ -38,17 +21,13 @@ RUN git -c init.defaultBranch=master init -q \
     && git -c user.email=build@docker -c user.name=docker-build add -A \
     && git -c user.email=build@docker -c user.name=docker-build commit -qm build
 
-RUN yarn build:server
+RUN npm run build:server
+RUN npm run install:server
 
-# Focus the workspaces in production mode (including @actual-app/web you just built)
-RUN yarn workspaces focus @actual-app/sync-server --production
-
-# Remove symbolic links for @actual-app/web and @actual-app/sync-server
-RUN rm -rf ./node_modules/@actual-app/web ./node_modules/@actual-app/sync-server
-
-# Copy in the @actual-app/web artifacts manually, so we don't need the entire packages folder
-COPY ./packages/desktop-client/package.json ./node_modules/@actual-app/web/package.json
-RUN cp -r ./packages/desktop-client/build ./node_modules/@actual-app/web/build
+# Dereference workspace links for the runtime image.
+RUN cp -RL node_modules node_modules.real \
+    && rm -rf node_modules \
+    && mv node_modules.real node_modules
 
 FROM node:24-bookworm-slim AS prod
 

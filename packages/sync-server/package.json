@@ -74,22 +74,22 @@
     }
   },
   "scripts": {
-    "start": "yarn build && node build/app.js",
-    "start-monitor": "nodemon --exec 'yarn build && node build/app.js' --ignore './build/**/*' --ext 'ts,js' build/app.js",
+    "start": "npm run build && node build/app.js",
+    "start-monitor": "nodemon --exec 'npm run build && node build/app.js' --ignore './build/**/*' --ext 'ts,js' build/app.js",
     "build": "vite build",
     "typecheck": "tsgo -b && tsc-strict",
     "test": "NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' vitest --run",
-    "db:migrate": "yarn build && cross-env NODE_ENV=development node build/scripts/run-migrations.js up",
-    "db:downgrade": "yarn build && cross-env NODE_ENV=development node build/scripts/run-migrations.js down",
-    "db:test-migrate": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js up",
-    "db:test-downgrade": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js down",
-    "reset-password": "yarn build && node build/scripts/reset-password.js",
-    "disable-openid": "yarn build && node build/scripts/disable-openid.js",
-    "health-check": "yarn build && node build/scripts/health-check.js"
+    "db:migrate": "npm run build && cross-env NODE_ENV=development node build/scripts/run-migrations.js up",
+    "db:downgrade": "npm run build && cross-env NODE_ENV=development node build/scripts/run-migrations.js down",
+    "db:test-migrate": "npm run build && cross-env NODE_ENV=test node build/scripts/run-migrations.js up",
+    "db:test-downgrade": "npm run build && cross-env NODE_ENV=test node build/scripts/run-migrations.js down",
+    "reset-password": "npm run build && node build/scripts/reset-password.js",
+    "disable-openid": "npm run build && node build/scripts/disable-openid.js",
+    "health-check": "npm run build && node build/scripts/health-check.js"
   },
   "dependencies": {
-    "@actual-app/crdt": "workspace:*",
-    "@actual-app/web": "workspace:*",
+    "@actual-app/crdt": "3.1.1",
+    "@actual-app/web": "26.9.0",
     "akahu": "^2.5.1",
     "argon2": "^0.44.0",
     "bcrypt": "^6.0.0",

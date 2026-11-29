@@ -7,20 +7,20 @@
   "scripts": {
     "clean": "rm -rf dist",
     "update-client": "bin/update-client",
-    "build": "yarn build:dist && electron-builder",
-    "build:dist": "tsgo && yarn copy-static-assets",
+    "build": "npm run build:dist && electron-builder",
+    "build:dist": "tsgo && npm run copy-static-assets",
     "typecheck": "tsgo -b && tsc-strict",
     "copy-static-assets": "copyfiles --exclude 'build/**/*' **/*.html icons/**/* build/desktop-electron",
-    "watch": "yarn build:dist && cross-env ACTUAL_DOCUMENT_DIR=\"../../data\" ACTUAL_DATA_DIR=\"../../data\" electron .",
+    "watch": "npm run build:dist && cross-env ACTUAL_DOCUMENT_DIR=\"../../data\" ACTUAL_DATA_DIR=\"../../data\" electron .",
     "e2e": "npx playwright test"
   },
   "dependencies": {
-    "@actual-app/sync-server": "workspace:*",
+    "@actual-app/sync-server": "26.9.0",
     "better-sqlite3": "^12.11.1"
   },
   "devDependencies": {
-    "@actual-app/core": "workspace:*",
-    "@actual-app/web": "workspace:*",
+    "@actual-app/core": "26.9.0",
+    "@actual-app/web": "26.9.0",
     "@electron/rebuild": "^4.0.3",
     "@playwright/test": "1.61.1",
     "@types/copyfiles": "^2",
