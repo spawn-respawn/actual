@@ -6,6 +6,7 @@ interface Props {
   month: string;
   monthCount: number;
   money: (cents: number) => string;
+  manageHref: string;
   editing: string | null;
   editingMonth: string | null;
   draft: string | undefined;
@@ -13,13 +14,17 @@ interface Props {
   moveDraft?: { month: string; from: string; to: string; amount: string; action: string };
   moveError: string;
 }
-const { budgets, month, monthCount, money, editing, editingMonth, draft, error, moveDraft, moveError } = Astro.props;
+const { budgets, month, monthCount, money, manageHref, editing, editingMonth, draft, error, moveDraft, moveError } = Astro.props;
 const date = new Date(month + '-01T00:00:00Z');
 const format = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' });
 const monthAt = (offset: number) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1));
 const monthKey = (value: Date) => value.toISOString().slice(0, 7);
 const monthHref = (key: string, count = monthCount) => `/budget/${key}${count > 1 ? `?months=${count}` : ''}`;
 const currentHref = monthHref(month);
+const activityHref = (category: string, key: string) => {
+  const params = new URLSearchParams({ months: String(monthCount), activity: category, activityMonth: key });
+  return `/budget/${month}?${params}`;
+};
 const editHref = (category: string, key: string) => {
   const params = new URLSearchParams({ months: String(monthCount), allocation: category, allocationMonth: key });
   return `/budget/${month}?${params}`;
@@ -48,7 +53,7 @@ const columns = budgets.map(budget => {
 });
 const groups = budgets[0]?.groups ?? [];
 const activityLabel = budgets[0]?.mode === 'tracking' ? 'Activity' : 'Spent';
-const moveGroups = groups.filter(group => !group.income && group.categories.some(category => !category.income));
+const moveGroups = groups.filter(group => !group.income && !group.hidden && group.categories.some(category => !category.income && !category.hidden));
 const canMove = budgets[0]?.mode === 'envelope' && moveGroups.length > 0;
 const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? moveDraft?.month : month;
 ---
@@ -78,6 +83,7 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
       <input type="month" id="budget-month" name="month" value={month} min="1900-01" max="9999-12" required />
       <button type="submit">Go</button>
     </form>
+    <a href={manageHref}>Manage categories</a>
   </nav>
   {error && <p role="alert" id="allocation-error">{error}</p>}
   {moveError && <p role="alert" id="move-error">{moveError}</p>}
@@ -104,7 +110,7 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
               <option value="to-budget" selected={moveDraft?.[direction] === 'to-budget'}>To Budget</option>
               {moveGroups.map(group => (
                 <optgroup label={group.name}>
-                  {group.categories.filter(category => !category.income).map(category => (
+                  {group.categories.filter(category => !category.income && !category.hidden).map(category => (
                     <option value={category.id} selected={moveDraft?.[direction] === category.id}>
                       {category.name}{category.hidden ? ' (hidden)' : ''}
                     </option>
@@ -158,7 +164,7 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
           </Fragment>
         ))}</tr>
       </thead>
-      {groups.map((group, groupIndex) => (
+      {groups.map((group, groupIndex) => !group.hidden && (
         <tbody>
           <tr class="budget-group">
             <th scope="row">{group.name}</th>
@@ -172,9 +178,9 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
               </Fragment>;
             })}
           </tr>
-          {group.categories.map((category, categoryIndex) => (
+          {group.categories.map((category, categoryIndex) => !category.hidden && (
             <tr>
-              <th scope="row">{category.name}{!!category.hidden && <small> (hidden)</small>}</th>
+              <th scope="row">{category.name}</th>
               {columns.map(column => {
                 const row = column.groups[groupIndex].categories[categoryIndex];
                 const show = !group.income || column.mode === 'tracking';
@@ -197,7 +203,8 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
                       )
                     )}
                   </td>
-                  <td class="amount">{money(row.activity)}</td>
+                  <td class="amount"><a class="allocation-link" href={activityHref(row.id, column.month)}
+                    aria-label={`Show activity for ${row.name} in ${column.title}: ${money(row.activity)}`}>{money(row.activity)}</a></td>
                   <td class:list={['amount', { negative: row.balance < 0 }]}>{show && money(row.balance)}</td>
                 </Fragment>;
               })}

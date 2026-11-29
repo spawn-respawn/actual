@@ -3,12 +3,35 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { readBudgetActivity } from '../src/budget-activity';
 import {
   parseAllocationEdit,
   setBudgetAllocation,
 } from '../src/budget-allocation';
+import {
+  changeBudgetCategory,
+  parseCategoryChange,
+  readBudgetCategories,
+} from '../src/budget-categories';
 import { parseBudgetMonth, readBudgetMonth } from '../src/budget-month';
 import { moveBudgetMoney, parseBudgetMove } from '../src/budget-move';
+import { readLedger } from '../src/ledger';
+import {
+  importLedgerStatement,
+  readUndoableStatement,
+  undoLedgerStatement,
+} from '../src/ledger-import';
+import {
+  readReconciliation,
+  reconcileLedgerAccount,
+} from '../src/ledger-reconciliation';
+import { readLedgerSplit, updateLedgerSplit } from '../src/ledger-splits';
+import {
+  createLedgerTransfer,
+  readLedgerTransfer,
+  updateLedgerTransfer,
+} from '../src/ledger-transfers';
+import { readLedgerUndo, undoLedgerChange } from '../src/ledger-undo';
 
 // The pool provides DB and the test migration data through runtime bindings.
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
@@ -23,6 +46,8 @@ describe('D1 budget month', () => {
 
   beforeEach(async () => {
     await DB.exec(`
+DELETE FROM register_undo_rows;
+DELETE FROM budget_statement_imports;
 DELETE FROM budget_transactions;
 DELETE FROM budget_accounts;
 DELETE FROM budget_categories;
@@ -384,6 +409,601 @@ INSERT INTO budget_records VALUES ('reflect_budgets', 'food-dec', '{"month":2026
     } finally {
       await DB.exec('DROP TRIGGER reject_movement_note');
     }
+  });
+
+  it('creates, renames, reorders, hides, moves and removes unused categories and groups', async () => {
+    const group = await changeBudgetCategory(DB, {
+      operation: 'create',
+      entity: 'group',
+      name: 'Household',
+      groupId: null,
+    });
+    if (!group) throw new Error('Group was not created');
+    const category = await changeBudgetCategory(DB, {
+      operation: 'create',
+      entity: 'category',
+      name: 'Utilities',
+      groupId: group,
+    });
+    if (!category) throw new Error('Category was not created');
+    const rename = parseCategoryChange({
+      operation: 'rename',
+      entity: 'category',
+      id: category,
+      name: '  Electricity  ',
+    });
+    if (!rename) throw new Error('Invalid rename');
+    await changeBudgetCategory(DB, rename);
+    await changeBudgetCategory(DB, {
+      operation: 'up',
+      entity: 'group',
+      id: group,
+    });
+    await changeBudgetCategory(DB, {
+      operation: 'move',
+      entity: 'category',
+      id: category,
+      groupId: 'expenses',
+    });
+    await changeBudgetCategory(DB, {
+      operation: 'up',
+      entity: 'category',
+      id: category,
+    });
+    await changeBudgetCategory(DB, {
+      operation: 'hide',
+      entity: 'group',
+      id: group,
+    });
+    await changeBudgetCategory(DB, {
+      operation: 'hide',
+      entity: 'category',
+      id: category,
+    });
+    const [household, expenses] = await readBudgetCategories(DB);
+    expect(household).toMatchObject({ id: group, hidden: 1, categories: [] });
+    expect(expenses.categories.map(row => row.id)).toEqual([
+      'clothes',
+      category,
+      'food',
+    ]);
+    expect(expenses.categories[1]).toMatchObject({
+      name: 'Electricity',
+      hidden: 1,
+    });
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'show',
+        entity: 'category',
+        id: category,
+      }),
+    ).toBe(category);
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'delete',
+        entity: 'category',
+        id: category,
+      }),
+    ).toBe(category);
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'delete',
+        entity: 'group',
+        id: group,
+      }),
+    ).toBe(group);
+    expect(await readBudgetCategories(DB)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'expenses' })]),
+    );
+    expect((await readBudgetCategories(DB)).map(row => row.id)).not.toContain(
+      group,
+    );
+  });
+
+  it('protects historical activity and allocations and blocks moves across category types', async () => {
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'delete',
+        entity: 'category',
+        id: 'food',
+      }),
+    ).toBeNull();
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'delete',
+        entity: 'group',
+        id: 'expenses',
+      }),
+    ).toBeNull();
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'move',
+        entity: 'category',
+        id: 'food',
+        groupId: 'income',
+      }),
+    ).toBeNull();
+    expect(
+      await changeBudgetCategory(DB, {
+        operation: 'hide',
+        entity: 'group',
+        id: 'income',
+      }),
+    ).toBeNull();
+    expect((await readBudgetMonth(DB, 202701)).revision).toBe(0);
+    const group = await changeBudgetCategory(DB, {
+      operation: 'create',
+      entity: 'group',
+      name: 'New group',
+      groupId: null,
+    });
+    if (!group) throw new Error('Group was not created');
+    await changeBudgetCategory(DB, {
+      operation: 'move',
+      entity: 'category',
+      id: 'food',
+      groupId: group,
+    });
+    const month = await readBudgetMonth(DB, 202612);
+    expect(month.groups.find(row => row.id === group)?.totals).toMatchObject({
+      budgeted: 1000,
+      activity: -2000,
+    });
+    expect(month.summary).toMatchObject({ toBudget: 8300 });
+  });
+
+  it('reassigns split activity and merges both budget modes when deleting a category', async () => {
+    const change = {
+      operation: 'delete',
+      entity: 'category',
+      id: 'food',
+      transferId: 'clothes',
+    } as const;
+    await DB.exec(
+      `INSERT INTO budget_records VALUES ('reflect_budgets', 'food-jan-tracking', '{"month":202701,"category":"food","amount":700}');`,
+    );
+    expect(parseCategoryChange(change)).toEqual(change);
+    expect(await changeBudgetCategory(DB, change)).toBe('food');
+    const december = await readBudgetMonth(DB, 202612);
+    expect(december.totals).toMatchObject({ budgeted: 1500, activity: -3000 });
+    expect(
+      december.groups.flatMap(group => group.categories).map(row => row.id),
+    ).not.toContain('food');
+    const january = await readBudgetMonth(DB, 202701);
+    expect(january.groups.flatMap(group => group.categories)).toContainEqual(
+      expect.objectContaining({
+        id: 'clothes',
+        budgeted: 2500,
+        activity: -300,
+      }),
+    );
+    expect(january.revision).toBe(1);
+    expect(await changeBudgetCategory(DB, change)).toBeNull();
+    await DB.exec(
+      `INSERT INTO budget_records VALUES ('preferences', 'budgetType', '{"id":"budgetType","value":"tracking"}');`,
+    );
+    expect((await readBudgetMonth(DB, 202701)).totals.budgeted).toBe(700);
+  });
+
+  it('rejects invalid reassignment targets without modifying the budget', async () => {
+    const change = {
+      operation: 'delete',
+      entity: 'category',
+      id: 'food',
+    } as const;
+    const before = await readBudgetMonth(DB, 202612);
+    for (const transferId of ['food', 'pay', 'missing']) {
+      expect(
+        await changeBudgetCategory(DB, { ...change, transferId }),
+      ).toBeNull();
+    }
+    expect(await readBudgetMonth(DB, 202612)).toEqual(before);
+  });
+
+  it('reassigns all categories in an expense group and rejects destinations inside it', async () => {
+    await DB.exec(`
+      INSERT INTO budget_category_groups (id, name) VALUES ('other', 'Other');
+      INSERT INTO budget_categories (id, name, category_group_id) VALUES ('target', 'Target', 'other');
+      INSERT INTO budget_records VALUES ('zero_budgets', 'target-dec', '{"month":202612,"category":"target","amount":250}');
+    `);
+    const deletion = {
+      operation: 'delete',
+      entity: 'group',
+      id: 'expenses',
+    } as const;
+    const before = await readBudgetMonth(DB, 202612);
+    for (const transferId of ['food', 'pay', 'missing']) {
+      expect(
+        await changeBudgetCategory(DB, { ...deletion, transferId }),
+      ).toBeNull();
+    }
+    expect(await readBudgetMonth(DB, 202612)).toEqual(before);
+    const change = { ...deletion, transferId: 'target' };
+    expect(parseCategoryChange(change)).toEqual(change);
+    expect(await changeBudgetCategory(DB, change)).toBe('expenses');
+    const after = await readBudgetMonth(DB, 202612);
+    expect(after.groups.map(row => row.id)).toEqual(['other', 'income']);
+    expect(after.groups[0].categories).toEqual([
+      expect.objectContaining({
+        id: 'target',
+        budgeted: 1750,
+        activity: -3000,
+      }),
+    ]);
+    expect(after.summary).toEqual(before.summary);
+    expect(after.revision).toBe(before.revision + 1);
+  });
+
+  it('lists the transactions behind the activity total for the selected category and month', async () => {
+    const december = await readBudgetActivity(DB, 202612, 'food', 1);
+    expect(december).toMatchObject({
+      name: 'Food',
+      count: 1,
+      amount: -2000,
+      hasNext: false,
+      transactions: [{ id: 'food-leg', account: 'Bank', isSplit: 1 }],
+    });
+    expect(await readBudgetActivity(DB, 202701, 'clothes', 1)).toMatchObject({
+      count: 1,
+      amount: -300,
+      transactions: [{ id: 'out' }],
+    });
+    expect(await readBudgetActivity(DB, 202701, 'food', 1)).toMatchObject({
+      count: 0,
+      amount: 0,
+      transactions: [],
+    });
+    expect(await readBudgetActivity(DB, 202701, 'unknown', 1)).toBeNull();
+  });
+
+  it('keeps the full category total on every page of the drilldown', async () => {
+    await DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 51)
+      INSERT INTO budget_transactions (id, account_id, date, category_id, amount)
+      SELECT printf('entry-%02d', i), 'bank', 20270131, 'food', -10 FROM n`).run();
+    const first = await readBudgetActivity(DB, 202701, 'food', 1);
+    const second = await readBudgetActivity(DB, 202701, 'food', 2);
+    expect(first).toMatchObject({ count: 51, amount: -510, hasNext: true });
+    expect(first?.transactions).toHaveLength(50);
+    expect(second).toMatchObject({
+      count: 51,
+      amount: -510,
+      hasNext: false,
+      transactions: [{ id: 'entry-01' }],
+    });
+  });
+
+  it('edits split lines without changing the register balance and rejects invalid or stale saves', async () => {
+    const original = await readLedgerSplit(DB, 'split', 'bank');
+    if (!original) throw new Error('Split was not editable');
+    const register = await readLedger(DB, 'bank', '', 1);
+    const lines = original.lines.map(line => ({
+      ...line,
+      amount: -1500,
+      notes: 'Adjusted',
+    }));
+    expect(
+      await updateLedgerSplit(DB, 'split', 'invest', original.revision, lines),
+    ).toBe(false);
+    expect(
+      await updateLedgerSplit(
+        DB,
+        'split',
+        'bank',
+        original.revision,
+        lines.slice(0, 1),
+      ),
+    ).toBe(false);
+    expect(
+      await updateLedgerSplit(
+        DB,
+        'split',
+        'bank',
+        original.revision,
+        lines.map(line => ({ ...line, amount: -1400 })),
+      ),
+    ).toBe(false);
+    expect(await readLedgerSplit(DB, 'split', 'bank')).toEqual(original);
+    expect(
+      await updateLedgerSplit(DB, 'split', 'bank', original.revision, lines),
+    ).toBe(true);
+    expect(
+      await updateLedgerSplit(
+        DB,
+        'split',
+        'bank',
+        original.revision,
+        original.lines,
+      ),
+    ).toBe(false);
+    expect((await readLedger(DB, 'bank', '', 1)).account?.balance).toBe(
+      register.account?.balance,
+    );
+    expect(await readBudgetActivity(DB, 202612, 'food', 1)).toMatchObject({
+      amount: -1500,
+      transactions: [{ notes: 'Adjusted' }],
+    });
+    expect(await readBudgetActivity(DB, 202612, 'clothes', 1)).toMatchObject({
+      amount: -1500,
+    });
+  });
+
+  it('updates both sides of a transfer and preserves its direction and budget category', async () => {
+    const transfer = await readLedgerTransfer(DB, 'out', 'bank');
+    if (!transfer) throw new Error('Transfer was not editable');
+    const edit = {
+      date: 20270102,
+      amount: 750,
+      notes: 'Adjusted',
+      revision: transfer.revision,
+    };
+    expect(await updateLedgerTransfer(DB, 'out', 'invest', edit)).toBe(false);
+    expect(await updateLedgerTransfer(DB, 'out', 'bank', edit)).toBe(true);
+    expect(await updateLedgerTransfer(DB, 'out', 'bank', edit)).toBe(false);
+    expect(await readLedgerTransfer(DB, 'out', 'bank')).toMatchObject({
+      date: 20270102,
+      amount: -750,
+      notes: 'Adjusted',
+    });
+    expect(await readLedgerTransfer(DB, 'in', 'invest')).toMatchObject({
+      date: 20270102,
+      amount: 750,
+      notes: '',
+    });
+    expect(await readBudgetActivity(DB, 202701, 'clothes', 1)).toMatchObject({
+      amount: -750,
+    });
+    await DB.prepare(
+      "UPDATE budget_transactions SET reconciled = 1 WHERE id = 'in'",
+    ).run();
+    expect(await readLedgerTransfer(DB, 'out', 'bank')).toBeNull();
+  });
+
+  it('reconciles cleared split transactions only when the statement matches', async () => {
+    const date = 20261231;
+    const preview = await readReconciliation(DB, 'bank', date);
+    if (!preview) throw new Error('Account unavailable');
+    expect(preview).toMatchObject({ balance: 7000, count: 2 });
+    expect(
+      await reconcileLedgerAccount(DB, 'bank', date, 7001, preview.revision),
+    ).toBe(false);
+    expect(await readReconciliation(DB, 'bank', date)).toEqual(preview);
+    expect(
+      await reconcileLedgerAccount(DB, 'bank', date, 7000, preview.revision),
+    ).toBe(true);
+    expect(await readReconciliation(DB, 'bank', date)).toMatchObject({
+      balance: 7000,
+      count: 0,
+      revision: 1,
+    });
+    expect(await readLedgerSplit(DB, 'split', 'bank')).toBeNull();
+    expect(
+      (await readLedger(DB, 'bank', '', 1)).entries.find(
+        row => row.id === 'out',
+      )?.reconciled,
+    ).toBe(0);
+    expect(
+      await reconcileLedgerAccount(
+        DB,
+        'bank',
+        20270101,
+        6700,
+        preview.revision,
+      ),
+    ).toBe(false);
+  });
+
+  it('imports a CSV once and undoes only that import', async () => {
+    const csv =
+      'Date,Amount,Payee,Notes\r\n2027-01-02,-12.50,"Shop, Inc.",Example\r\n2027-01-03,3.00,Refund,\r\n';
+    const before = (await readLedger(DB, 'bank', '', 1)).account?.balance;
+    expect(
+      await importLedgerStatement(DB, 'bank', 'Date,Amount\n2027-02-30,1.25'),
+    ).toBeNull();
+    const imported = await importLedgerStatement(DB, 'bank', csv);
+    if (!imported) throw new Error('Expected imported entries');
+    expect(imported.count).toBe(2);
+    expect(await importLedgerStatement(DB, 'bank', csv)).toBe(false);
+    const ledger = await readLedger(DB, 'bank', '', 1);
+    expect(ledger.account?.balance).toBe(Number(before) - 950);
+    expect(ledger.entries).toContainEqual(
+      expect.objectContaining({
+        payee: 'Shop, Inc.',
+        cleared: 0,
+        notes: 'Example',
+      }),
+    );
+    expect(await readUndoableStatement(DB, 'bank')).toEqual(imported);
+    expect(await undoLedgerStatement(DB, 'invest', imported.id)).toBe(false);
+    expect(await undoLedgerStatement(DB, 'bank', imported.id)).toBe(true);
+    expect(await undoLedgerStatement(DB, 'bank', imported.id)).toBe(false);
+    expect((await readLedger(DB, 'bank', '', 1)).account?.balance).toBe(before);
+    expect(await importLedgerStatement(DB, 'bank', csv)).toMatchObject({
+      count: 2,
+    });
+  });
+
+  it('blocks import undo after another budget write', async () => {
+    const imported = await importLedgerStatement(
+      DB,
+      'bank',
+      'Date,Amount\n2027-01-02,-5.00',
+    );
+    if (!imported) throw new Error('Expected imported entries');
+    await setBudgetAllocation(DB, {
+      month: '2027-01',
+      category: 'food',
+      mode: 'envelope',
+      amount: 900,
+    });
+    expect(await readUndoableStatement(DB, 'bank')).toBeNull();
+    expect(await undoLedgerStatement(DB, 'bank', imported.id)).toBe(false);
+    expect((await readLedger(DB, 'bank', '', 1)).entries).toContainEqual(
+      expect.objectContaining({ amount: -500, cleared: 0 }),
+    );
+  });
+
+  it('creates reciprocal transfer entries and budgets only the on-budget leg', async () => {
+    const input = {
+      date: 20270201,
+      amount: 1234,
+      notes: 'Move savings',
+      category: 'food',
+    };
+    expect(
+      await createLedgerTransfer(DB, 'invest', 'bank', {
+        ...input,
+        category: null,
+      }),
+    ).toBe(false);
+    expect(await createLedgerTransfer(DB, 'bank', 'bank', input)).toBe(false);
+    expect(await createLedgerTransfer(DB, 'invest', 'bank', input)).toBe(true);
+    const bank = (await readLedger(DB, 'bank', '', 1)).entries.find(
+      row => row.notes === input.notes,
+    );
+    const investment = (await readLedger(DB, 'invest', '', 1)).entries.find(
+      row => row.notes === input.notes,
+    );
+    expect(bank).toMatchObject({
+      amount: 1234,
+      category: 'Food',
+      payee: 'Investments',
+      cleared: 0,
+    });
+    expect(investment).toMatchObject({
+      amount: -1234,
+      category: null,
+      payee: 'Bank',
+      cleared: 0,
+    });
+    expect(await readLedgerTransfer(DB, bank?.id ?? '', 'bank')).toMatchObject({
+      pairedId: investment?.id,
+    });
+    expect(await readBudgetActivity(DB, 202702, 'food', 1)).toMatchObject({
+      amount: 1234,
+    });
+  });
+
+  it('converts, resizes, and undoes splits without changing the parent total', async () => {
+    const entry = await readLedgerSplit(DB, 'income', 'bank');
+    if (!entry) throw new Error('Expected ordinary transaction');
+    const line = (amount: number, id = '') => ({
+      id,
+      amount,
+      category: 'pay',
+      notes: '',
+    });
+    expect(
+      await updateLedgerSplit(DB, 'income', 'bank', entry.revision, [
+        line(6000),
+        line(4000),
+      ]),
+    ).toBe(true);
+    const split = await readLedgerSplit(DB, 'income', 'bank');
+    if (!split) throw new Error('Expected converted split');
+    expect(split.lines).toHaveLength(2);
+    expect(
+      await updateLedgerSplit(DB, 'income', 'bank', split.revision, [
+        line(2000, split.lines[0].id),
+        line(3000),
+        line(5000),
+      ]),
+    ).toBe(true);
+    const resized = await readLedgerSplit(DB, 'income', 'bank');
+    expect(resized?.lines.map(row => row.amount)).toEqual([2000, 3000, 5000]);
+    expect(await readBudgetActivity(DB, 202612, 'pay', 1)).toMatchObject({
+      amount: 10000,
+      count: 3,
+    });
+    expect(await readLedgerUndo(DB)).toMatchObject({ revision: 2 });
+    expect(await undoLedgerChange(DB, 2)).toBe(true);
+    expect(await undoLedgerChange(DB, 2)).toBe(false);
+    expect((await readLedgerSplit(DB, 'income', 'bank'))?.lines).toEqual(
+      split.lines,
+    );
+    expect(await readBudgetActivity(DB, 202612, 'pay', 1)).toMatchObject({
+      amount: 10000,
+      count: 2,
+    });
+  });
+
+  it('changes both transfer accounts and restores the original pair on undo', async () => {
+    await DB.exec(
+      "INSERT INTO budget_accounts (id, name) VALUES ('other', 'Other'), ('extra', 'Extra');",
+    );
+    const transfer = await readLedgerTransfer(DB, 'out', 'bank');
+    if (!transfer) throw new Error('Expected a transfer');
+    const input = {
+      date: 20270103,
+      amount: 800,
+      notes: '',
+      revision: transfer.revision,
+    };
+    expect(
+      await updateLedgerTransfer(DB, 'out', 'bank', {
+        ...input,
+        accounts: { selected: 'other', paired: 'invest', category: null },
+      }),
+    ).toBe(false);
+    expect(
+      await updateLedgerTransfer(DB, 'out', 'bank', {
+        ...input,
+        accounts: { selected: 'other', paired: 'extra', category: null },
+      }),
+    ).toBe(true);
+    expect(await readLedgerTransfer(DB, 'out', 'other')).toMatchObject({
+      amount: -800,
+      pairedAccountId: 'extra',
+      category: null,
+    });
+    expect(await readLedgerTransfer(DB, 'in', 'extra')).toMatchObject({
+      amount: 800,
+      pairedAccountId: 'other',
+    });
+    expect(await undoLedgerChange(DB, transfer.revision + 1)).toBe(true);
+    const restored = await readLedgerTransfer(DB, 'out', 'bank');
+    expect(restored).toMatchObject({
+      amount: -300,
+      pairedAccountId: 'invest',
+      category: 'clothes',
+    });
+  });
+
+  it('undoes reconciliation and rejects undo after a later budget write', async () => {
+    const preview = await readReconciliation(DB, 'bank', 20261231);
+    if (!preview) throw new Error('Expected an open account');
+    expect(
+      await reconcileLedgerAccount(
+        DB,
+        'bank',
+        20261231,
+        preview.balance,
+        preview.revision,
+      ),
+    ).toBe(true);
+    expect(await undoLedgerChange(DB, preview.revision + 1)).toBe(true);
+    expect(await readReconciliation(DB, 'bank', 20261231)).toMatchObject({
+      count: preview.count,
+    });
+    expect(
+      await reconcileLedgerAccount(
+        DB,
+        'bank',
+        20261231,
+        preview.balance,
+        preview.revision + 2,
+      ),
+    ).toBe(true);
+    await setBudgetAllocation(DB, {
+      month: '2026-12',
+      mode: 'envelope',
+      category: 'food',
+      amount: 1212,
+    });
+    expect(await readLedgerUndo(DB)).toBeNull();
+    expect(await undoLedgerChange(DB, preview.revision + 3)).toBe(false);
+    expect(await readReconciliation(DB, 'bank', 20261231)).toMatchObject({
+      count: 0,
+    });
   });
 
   it('rejects invalid month input', () => {

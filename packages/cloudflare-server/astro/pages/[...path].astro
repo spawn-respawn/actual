@@ -1,8 +1,19 @@
 ---
 import Layout from '../Layout.astro';
 import Register from '../Register.astro';
+import { readLedgerUndo, undoLedgerChange } from '#server/ledger-undo';
+import SplitForm from '../SplitForm.astro';
+import TransferForm from '../TransferForm.astro';
+import { importLedgerStatement, maxStatementBytes, readUndoableStatement, undoLedgerStatement } from '#server/ledger-import';
+import { readReconciliation, reconcileLedgerAccount } from '#server/ledger-reconciliation';
+import { createLedgerTransfer, parseLedgerDate, readLedgerTransfer, updateLedgerTransfer } from '#server/ledger-transfers';
+import { readLedgerSplit, updateLedgerSplit } from '#server/ledger-splits';
 import EntryForm from '../EntryForm.astro';
 import BudgetGrid from '../BudgetGrid.astro';
+import BudgetActivity from '../BudgetActivity.astro';
+import { parseActivityPage, readBudgetActivity, validActivityCategory } from '#server/budget-activity';
+import CategoryManager from '../CategoryManager.astro';
+import { changeBudgetCategory, parseCategoryChange, readBudgetCategories } from '#server/budget-categories';
 import { parseAllocationEdit, setBudgetAllocation } from '#server/budget-allocation';
 import { moveBudgetMoney, parseBudgetMove } from '#server/budget-move';
 import { parseBudgetMonth, readBudgetMonths } from '../../src/budget-month';
@@ -59,7 +70,11 @@ const href = (query = '', pageNumber = 1) => {
   if (pageNumber > 1) params.set('page', String(pageNumber));
   return params.size ? `${accountPath}?${params}` : accountPath;
 };
-const currentPage = isBudget ? budgetPath(month) : href(search, page);
+const managingCategories = isBudget && Astro.url.searchParams.get('manage') === 'categories';
+const budgetHref = budgetPath(month);
+const manageHref = `${budgetHref}${monthSuffix ? '&' : '?'}manage=categories`;
+const currentPage = isBudget ? (managingCategories ? manageHref : budgetHref) : href(search, page);
+let categoryError = '';
 const allocationCategory = isBudget ? Astro.url.searchParams.get('allocation') : null;
 const monthDates = Array.from({ length: monthCount }, (_, offset) => {
   const date = new Date(month + '-01T00:00:00Z');
@@ -76,6 +91,18 @@ let moveError = '';
 const showEntry = Astro.url.searchParams.get('entry') === 'new';
 const editId = Astro.url.searchParams.get('edit');
 const editHref = (id: string) => `${currentPage}${currentPage.includes('?') ? '&' : '?'}edit=${encodeURIComponent(id)}`;
+const splitId = isBudget ? null : Astro.url.searchParams.get('split');
+const splitHref = (id: string) => `${currentPage}${currentPage.includes('?') ? '&' : '?'}split=${encodeURIComponent(id)}`;
+const transferId = isBudget ? null : Astro.url.searchParams.get('transfer');
+const transferHref = (id: string) => `${currentPage}${currentPage.includes('?') ? '&' : '?'}transfer=${encodeURIComponent(id)}`;
+const reconciling = !isBudget && selectedId && Astro.url.searchParams.has('reconcile');
+let reconcileDate = Astro.url.searchParams.get('date') ?? today;
+let statementBalance = '';
+let reconcileError = '';
+let statementError = '';
+let createTransferError = '';
+let transferError = '';
+let splitError = '';
 let registerError = '';
 let entryError = '';
 let entry = { date: today, account: selectedId ?? '', payee: '', category: '', notes: '', payment: '', deposit: '', cleared: false };
@@ -113,6 +140,21 @@ if (!configured) {
       Astro.cookies.set('actual-d1-theme', choice, { ...cookieOptions, maxAge: 60 * 60 * 24 * 365 });
       return Astro.redirect(currentPage, 303);
     }
+  } else if (managingCategories && action === 'category-management') {
+    const change = parseCategoryChange(Object.fromEntries(form));
+    if (!change) {
+      Astro.response.status = 400;
+      categoryError = 'Enter a name or choose a valid destination to make this change.';
+    } else if (await changeBudgetCategory(DB, change)) {
+      return Astro.redirect(manageHref, 303);
+    } else {
+      Astro.response.status = 409;
+      categoryError = change.operation === 'delete'
+        ? (change.transferId
+          ? 'Reassignment could not be saved. Check that both categories are still available and try again.'
+          : 'Only unused categories and empty expense groups can be deleted without reassignment.')
+        : 'This change is no longer available. Check the current groups and try again.';
+    }
   } else if (isBudget && action === 'move-money') {
     const field = (name: string, maxLength: number) => {
       const value = form.get(name);
@@ -148,6 +190,102 @@ if (!configured) {
     } else {
       Astro.response.status = 409;
       allocationError = 'This category or budget mode changed. Check the current budget before trying again.';
+    }
+  } else if (action === 'import-statement' && selectedId) {
+    const file = form.get('statement');
+    const result = file instanceof File && file.size <= maxStatementBytes
+      ? await importLedgerStatement(DB, selectedId, await file.text()) : null;
+    if (result) return Astro.redirect(currentPage, 303);
+    Astro.response.status = result === false ? 409 : 400;
+    statementError = result === false
+      ? 'This statement was already imported, or the account is unavailable.'
+      : 'Choose a valid CSV with Date and Amount columns, up to 250 rows and 24 KB.';
+  } else if (action === 'undo-statement' && selectedId) {
+    const id = form.get('importId');
+    if (typeof id === 'string' && await undoLedgerStatement(DB, selectedId, id)) {
+      return Astro.redirect(currentPage, 303);
+    }
+    Astro.response.status = 409;
+    statementError = 'The budget has changed. This import can no longer be undone.';
+  } else if (action === 'reconcile-account' && reconciling && selectedId) {
+    const rawDate = form.get('date');
+    const rawBalance = form.get('balance');
+    const revision = form.get('revision');
+    reconcileDate = typeof rawDate === 'string' ? rawDate : '';
+    statementBalance = typeof rawBalance === 'string' ? rawBalance.slice(0, 14) : '';
+    const date = parseLedgerDate(rawDate);
+    const balance = parseAmount(rawBalance);
+    if (date === null || balance === null || typeof revision !== 'string' || !/^\d+$/.test(revision)) {
+      Astro.response.status = 400;
+      reconcileError = 'Enter a valid statement date and ending balance.';
+    } else if (await reconcileLedgerAccount(DB, selectedId, date, balance, Number(revision))) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      reconcileError = 'The ending balance did not match the cleared balance, or the register changed. No transactions were reconciled.';
+    }
+  } else if (action === 'create-transfer' && selectedId) {
+    const date = parseLedgerDate(form.get('date'));
+    const amount = parseAmount(form.get('amount'));
+    const to = form.get('destination');
+    const notes = form.get('notes');
+    const category = form.get('category');
+    if (date !== null && amount !== null && typeof to === 'string' && typeof notes === 'string' &&
+        typeof category === 'string' && await createLedgerTransfer(DB, selectedId, to, { date, amount, notes, category: category || null })) {
+      return Astro.redirect(currentPage, 303);
+    }
+    Astro.response.status = 400;
+    createTransferError = 'Choose another open account, a valid date, and a positive amount. Transfers between on- and off-budget accounts need a category.';
+  } else if (!isBudget && action === 'undo-register') {
+    const revision = form.get('revision');
+    if (typeof revision === 'string' && await undoLedgerChange(DB, Number(revision))) {
+      return Astro.redirect(currentPage, 303);
+    }
+    Astro.response.status = 409;
+    registerError = 'The budget has changed. This register action can no longer be undone.';
+  } else if (action === 'edit-transfer' && transferId) {
+    const selected = form.get('selected');
+    const paired = form.get('paired');
+    const category = form.get('category');
+    const date = parseLedgerDate(form.get('date'));
+    const amount = parseAmount(form.get('amount'));
+    const notes = form.get('notes');
+    const revision = form.get('revision');
+    if (date === null || amount === null || amount <= 0 || typeof notes !== 'string' || notes.length > 500 ||
+        typeof revision !== 'string' || !/^\d+$/.test(revision)) {
+      Astro.response.status = 400;
+      transferError = 'Enter a valid date and a positive amount.';
+    } else if (typeof selected === 'string' && typeof paired === 'string' && typeof category === 'string' &&
+        await updateLedgerTransfer(DB, transferId, selectedId, { date, amount, notes, revision: Number(revision),
+          accounts: { selected, paired, category: category || null } })) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      transferError = 'Choose two different open accounts and a category if the transfer crosses the budget boundary. If the budget changed, review the current values and try again.';
+    }
+  } else if (action === 'edit-split' && splitId) {
+    const ids = form.getAll('splitId');
+    const amounts = form.getAll('splitAmount');
+    const notes = form.getAll('splitNotes');
+    const categories = form.getAll('splitCategory');
+    const revision = form.get('revision');
+    const lines = ids.flatMap((id, index) => {
+      const amount = parseAmount(amounts[index] ?? null);
+      const note = notes[index];
+      const category = categories[index];
+      return typeof id === 'string' && amount !== null && typeof note === 'string' && typeof category === 'string'
+        ? [{ id, amount, notes: note, category: category || null }] : [];
+    });
+    if (!lines.length || lines.length !== ids.length || lines.length !== amounts.length ||
+        lines.length !== notes.length || lines.length !== categories.length ||
+        typeof revision !== 'string' || !/^\d+$/.test(revision)) {
+      Astro.response.status = 400;
+      splitError = 'Enter an amount for each split line.';
+    } else if (await updateLedgerSplit(DB, splitId, selectedId, Number(revision), lines)) {
+      return Astro.redirect(currentPage, 303);
+    } else {
+      Astro.response.status = 409;
+      splitError = 'Split lines must add up to the transaction total. If the budget changed, check the current values and try again.';
     }
   } else if (action === 'set-cleared') {
     const ids = form.getAll('id');
@@ -216,9 +354,30 @@ if (!configured) {
 }
 
 const ledger = signedIn && DB ? await readLedger(DB, selectedId, search, page) : null;
+const transferDestinations = ledger?.account && !ledger.account.closed ? ledger.accounts.filter(account => !account.closed && account.id !== selectedId) : [];
+const transferCategories = signedIn && DB && transferDestinations.length ? (await readEntryOptions(DB)).categories : [];
+const registerUndo = !isBudget && signedIn && DB ? await readLedgerUndo(DB) : null;
+const undoableStatement = signedIn && DB && selectedId && ledger?.account && !ledger.account.closed
+  ? await readUndoableStatement(DB, selectedId) : null;
+const parsedReconcileDate = parseLedgerDate(reconcileDate);
+const reconciliation = reconciling && selectedId && signedIn && DB && parsedReconcileDate !== null
+  ? await readReconciliation(DB, selectedId, parsedReconcileDate) : null;
+const reconcileHref = `${currentPage}${currentPage.includes('?') ? '&' : '?'}reconcile=1`;
 const editRow = ledger?.entries.find(row => row.id === editId && row.editable);
 const editing = signedIn && DB && editId && editRow ? await readEditableEntry(DB, editId, selectedId) : null;
-const entryOptions = signedIn && DB && (showEntry || editing || entryError) ? await readEntryOptions(DB) : null;
+const transferRow = ledger?.entries.find(row => row.id === transferId && row.transferEditable);
+const transfer = signedIn && DB && transferId && transferRow ? await readLedgerTransfer(DB, transferId, selectedId) : null;
+if (signedIn && transferId && !transfer) {
+  if (!transferError) Astro.response.status = 404;
+  registerError = transferError || 'This transfer is not available to edit.';
+}
+const splitRow = ledger?.entries.find(row => row.id === splitId && (row.splitEditable || row.editable));
+const split = signedIn && DB && splitId && splitRow ? await readLedgerSplit(DB, splitId, selectedId) : null;
+if (signedIn && splitId && !split) {
+  if (!splitError) Astro.response.status = 404;
+  registerError = splitError || 'This split is not available to edit.';
+}
+const entryOptions = signedIn && DB && (showEntry || editing || entryError || split || transfer) ? await readEntryOptions(DB) : null;
 if (editing && !entryError) {
   entry = {
     date: editing.date ? String(editing.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '',
@@ -236,7 +395,18 @@ if (ledger && editId && !editing) {
   registerError = 'This transaction is not available to edit in this register view.';
 }
 if (ledger && selectedId && !ledger.account) Astro.response.status = 404;
-const budgets = isBudget && signedIn && DB
+const activityCategory = Astro.url.searchParams.get('activity');
+const showingActivity = isBudget && !managingCategories && activityCategory !== null;
+const activityMonth = Astro.url.searchParams.get('activityMonth') ?? month;
+const activityMonthNumber = parseBudgetMonth(activityMonth);
+const activityPage = parseActivityPage(Astro.url.searchParams.get('activityPage'));
+const activity = showingActivity && signedIn && DB && activityMonthNumber !== null &&
+    monthDates.some(date => date.toISOString().slice(0, 7) === activityMonth) &&
+    validActivityCategory(activityCategory) && activityPage !== null
+  ? await readBudgetActivity(DB, activityMonthNumber, activityCategory, activityPage) : null;
+if (showingActivity && signedIn && !activity) Astro.response.status = 404;
+const categoryGroups = managingCategories && signedIn && DB ? await readBudgetCategories(DB) : [];
+const budgets = isBudget && !managingCategories && !showingActivity && signedIn && DB
   ? await readBudgetMonths(DB, monthDates.map(date => date.getUTCFullYear() * 100 + date.getUTCMonth() + 1))
   : [];
 const title = isBudget ? 'Budget' : ledger?.account?.name ?? 'All accounts';
@@ -285,13 +455,14 @@ const groups = ledger ? [
           <form method="post"><button name="action" value="sign-out">Sign out</button></form>
         </div>
       </aside>
-      {isBudget ? <BudgetGrid budgets={budgets} month={month} monthCount={monthCount} money={money}
+      {managingCategories ? <CategoryManager groups={categoryGroups} returnHref={budgetHref} error={categoryError} /> : showingActivity ? <BudgetActivity activity={activity} month={activity ? activityMonth : month} returnHref={budgetHref} money={money} /> : isBudget ? <BudgetGrid budgets={budgets} month={month} monthCount={monthCount} money={money} manageHref={manageHref}
         editing={allocationCategory} editingMonth={editableMonth} draft={allocationDraft} error={allocationError} moveDraft={moveDraft} moveError={moveError} /> : (
       <main id="main" class="ledger">
         <header class="ledger-header">
           <h1>{title}</h1>
           <p class:list={['account-total', 'amount', { negative: (ledger.account?.balance ?? 0) < 0 }]} aria-label="Current balance">{money(ledger.account?.balance ?? total(ledger.accounts.filter(a => !a.closed)))}</p>
           <div class="register-toolbar">
+            {ledger.account && !ledger.account.closed && <a class="register-button" href={reconcileHref}>Reconcile</a>}
             {ledger.accounts.some(a => !a.closed) && !ledger.account?.closed && (
               <a class="register-button" href={`${currentPage}${currentPage.includes('?') ? '&' : '?'}entry=new`}>+ Add New</a>
             )}
@@ -318,15 +489,82 @@ const groups = ledger ? [
                 <button class="primary" type="submit">Create account</button>
               </form>
             </details>
+            {ledger.account && !ledger.account.closed && (
+              <details class="add-account" open={Boolean(statementError)}>
+                <summary>Import statement</summary>
+                <form class="entry-form" method="post" enctype="multipart/form-data">
+                  <input type="hidden" name="action" value="import-statement" />
+                  <p>CSV columns: Date (YYYY-MM-DD), Amount (negative for payments), and optional Payee and Notes. Entries are imported as uncleared.</p>
+                  <label>Statement CSV<input name="statement" type="file" accept=".csv,text/csv" required /></label>
+                  <button class="primary" type="submit">Import transactions</button>
+                </form>
+              </details>
+            )}
+            {transferDestinations.length > 0 && (
+              <details class="add-account" open={Boolean(createTransferError)}>
+                <summary>Add transfer</summary>
+                <form class="entry-form" method="post">
+                  <input type="hidden" name="action" value="create-transfer" />
+                  {createTransferError && <p class="error" role="alert">{createTransferError}</p>}
+                  <label>To account<select name="destination" required><option value="">Choose an account</option>
+                    {transferDestinations.map(account => <option value={account.id}>{account.name}</option>)}
+                  </select></label>
+                  <label>Date<input name="date" type="date" required value={today} /></label>
+                  <label>Amount<input name="amount" inputmode="decimal" required maxlength="14" /></label>
+                  <label>Category (for transfers across the budget boundary)<select name="category">
+                    <option value="">No category</option>
+                    {transferCategories.map(category => <option value={category.id}>{category.name}</option>)}
+                  </select></label>
+                  <label>Notes<input name="notes" maxlength="500" /></label>
+                  <button class="primary" type="submit">Create transfer</button>
+                </form>
+              </details>
+            )}
+            {statementError && <p class="error" role="alert">{statementError}</p>}
+            {registerUndo && (
+              <form class="entry-form" method="post">
+                <input type="hidden" name="action" value="undo-register" />
+                <input type="hidden" name="revision" value={registerUndo.revision} />
+                <button type="submit">Undo {registerUndo.label}</button>
+              </form>
+            )}
+            {undoableStatement && (
+              <form class="entry-form" method="post">
+                <input type="hidden" name="action" value="undo-statement" />
+                <input type="hidden" name="importId" value={undoableStatement.id} />
+                <button type="submit">Undo statement import ({undoableStatement.count} entries)</button>
+              </form>
+            )}
+            {reconciling && ledger.account && !ledger.account.closed && (
+              <section aria-label="Reconcile account">
+                <form class="entry-form" method="get">
+                  <input type="hidden" name="reconcile" value="1" />
+                  <label>Statement date<input type="date" name="date" required value={reconcileDate} /></label>
+                  <button type="submit">Check cleared balance</button>
+                </form>
+                {reconcileError && <p class="error" role="alert">{reconcileError}</p>}
+                {reconciliation && <form class="entry-form" method="post" aria-label="Finish reconciliation">
+                  <input type="hidden" name="action" value="reconcile-account" />
+                  <input type="hidden" name="date" value={reconcileDate} />
+                  <input type="hidden" name="revision" value={reconciliation.revision} />
+                  <p>Cleared balance: <strong class="amount">{money(reconciliation.balance)}</strong>. {reconciliation.count} cleared to reconcile.</p>
+                  <label>Statement ending balance<input name="balance" inputmode="decimal" required maxlength="14" value={statementBalance} /></label>
+                  <div class="entry-actions"><button class="primary" type="submit" disabled={!reconciliation.count}>Finish reconciliation</button><a href={currentPage}>Cancel</a></div>
+                </form>}
+              </section>
+            )}
             {registerError && <p class="empty error" role="alert">{registerError}</p>}
-            {entryOptions && !editId && (
+            {entryOptions && !editId && !splitId && !transferId && (
               <EntryForm entry={entry} options={entryOptions} accounts={!selectedId ? ledger.accounts.filter(a => !a.closed) : undefined}
                 error={entryError} cancelHref={currentPage} />
             )}
             <Register entries={ledger.entries} showAccount={!ledger.account} search={search} page={page}
-              hasNext={ledger.hasNext} href={href} money={money} editHref={editHref}
-              editId={editing ? editId : null} returnHref={currentPage}>
-              {entryOptions && editing && <EntryForm entry={entry} options={entryOptions}
+              hasNext={ledger.hasNext} href={href} money={money} editHref={editHref} splitHref={splitHref} transferHref={transferHref}
+              editId={transfer ? transferId : split ? splitId : editing ? editId : null} returnHref={currentPage}>
+              {transfer && <TransferForm transfer={transfer} cancelHref={currentPage} error={transferError}
+                accounts={ledger.accounts.filter(account => !account.closed)} categories={entryOptions?.categories ?? []} />}
+              {entryOptions && split && !transfer && <SplitForm split={split} categories={entryOptions.categories} error={splitError} cancelHref={currentPage} money={money} />}
+              {entryOptions && editing && !split && !transfer && <EntryForm entry={entry} options={entryOptions}
                 error={entryError} cancelHref={currentPage} editing />}
             </Register>
           </>

@@ -1,0 +1,131 @@
+---
+import type { readBudgetCategories } from '#server/budget-categories';
+
+interface Props {
+  groups: Awaited<ReturnType<typeof readBudgetCategories>>;
+  returnHref: string;
+  error: string;
+}
+const { groups, returnHref, error } = Astro.props;
+---
+<main id="main" class="category-manager">
+  <header><h1>Manage categories</h1><a href={returnHref}>Back to budget</a></header>
+  {error && <p role="alert">{error}</p>}
+  <form method="post" aria-label="Add group">
+    <input type="hidden" name="action" value="category-management" />
+    <input type="hidden" name="entity" value="group" />
+    <label>Group name <input name="name" maxlength="100" required /></label>
+    <button name="operation" value="create">Add group</button>
+  </form>
+  {groups.length === 0 && <p>Add a group before creating categories.</p>}
+  {groups.map((group, index) => (
+    <section>
+      <h2>{group.name}{group.hidden ? ' (hidden)' : ''}</h2>
+      <form method="post" aria-label={`Edit group ${group.name}`}>
+        <input type="hidden" name="action" value="category-management" />
+        <input type="hidden" name="entity" value="group" />
+        <input type="hidden" name="id" value={group.id} />
+        <label>Group name <input name="name" value={group.name} maxlength="100" required /></label>
+        <button name="operation" value="rename">Rename</button>
+        {!group.income && <button name="operation" value={group.hidden ? 'show' : 'hide'} formnovalidate>{group.hidden ? 'Show' : 'Hide'}</button>}
+        <button name="operation" value="up" disabled={groups[index - 1]?.income !== group.income} formnovalidate>Move up</button>
+        <button name="operation" value="down" disabled={groups[index + 1]?.income !== group.income} formnovalidate>Move down</button>
+        {!group.income && group.categories.length === 0 && <button name="operation" value="delete" formnovalidate>Delete empty group</button>}
+      </form>
+      {!group.income && group.categories.length > 0 && groups.some(other => other.id !== group.id && !other.income && other.categories.some(row => !row.income)) && (
+        <details class="reassign">
+          <summary>Reassign and delete group</summary>
+          <form method="post" aria-label={`Reassign and delete group ${group.name}`}>
+            <input type="hidden" name="action" value="category-management" />
+            <input type="hidden" name="operation" value="delete" />
+            <input type="hidden" name="entity" value="group" />
+            <input type="hidden" name="id" value={group.id} />
+            <label>Move all transactions and allocations to
+              <select name="transferId" required>
+                <option value="">Choose a category outside this group</option>
+                {groups.filter(other => other.id !== group.id && !other.income).map(other => {
+                  const targets = other.categories.filter(row => !row.income);
+                  return targets.length > 0 && <optgroup label={other.name}>
+                    {targets.map(row => <option value={row.id}>{row.name}{row.hidden || other.hidden ? ' (hidden)' : ''}</option>)}
+                  </optgroup>;
+                })}
+              </select>
+            </label>
+            <button type="submit">Reassign and delete group</button>
+          </form>
+        </details>
+      )}
+      <ul>
+        {group.categories.map((category, position) => (
+          <li>
+            <form method="post" aria-label={`Edit category ${category.name}`}>
+              <input type="hidden" name="action" value="category-management" />
+              <input type="hidden" name="entity" value="category" />
+              <input type="hidden" name="id" value={category.id} />
+              <label>Category name{category.hidden ? ' (hidden)' : ''} <input name="name" value={category.name} maxlength="100" required /></label>
+              <button name="operation" value="rename">Rename</button>
+              <button name="operation" value={category.hidden ? 'show' : 'hide'} formnovalidate>{category.hidden ? 'Show' : 'Hide'}</button>
+              <button name="operation" value="up" disabled={position === 0} formnovalidate>Move up</button>
+              <button name="operation" value="down" disabled={position === group.categories.length - 1} formnovalidate>Move down</button>
+              {groups.some(other => other.id !== group.id && other.income === category.income) && <>
+                <label>Move to group
+                  <select name="groupId">
+                    <option value="">Choose a group</option>
+                    {groups.filter(other => other.id !== group.id && other.income === category.income).map(other => <option value={other.id}>{other.name}</option>)}
+                  </select>
+                </label>
+                <button name="operation" value="move" formnovalidate>Move category</button>
+              </>}
+              <button name="operation" value="delete" formnovalidate>Delete if unused</button>
+            </form>
+            {groups.some(other => other.categories.some(row => row.id !== category.id && row.income === category.income)) && (
+              <details class="reassign">
+                <summary>Reassign and delete</summary>
+                <form method="post" aria-label={`Reassign and delete ${category.name}`}>
+                  <input type="hidden" name="action" value="category-management" />
+                  <input type="hidden" name="operation" value="delete" />
+                  <input type="hidden" name="entity" value="category" />
+                  <input type="hidden" name="id" value={category.id} />
+                  <label>Move transactions and allocations to
+                    <select name="transferId" required>
+                      <option value="">Choose a category</option>
+                      {groups.map(other => {
+                        const targets = other.categories.filter(row => row.id !== category.id && row.income === category.income);
+                        return targets.length > 0 && <optgroup label={other.name}>
+                          {targets.map(row => <option value={row.id}>{row.name}{row.hidden || other.hidden ? ' (hidden)' : ''}</option>)}
+                        </optgroup>;
+                      })}
+                    </select>
+                  </label>
+                  <button type="submit">Reassign and delete category</button>
+                </form>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form method="post" aria-label={`Add category to ${group.name}`}>
+        <input type="hidden" name="action" value="category-management" />
+        <input type="hidden" name="entity" value="category" />
+        <input type="hidden" name="groupId" value={group.id} />
+        <label>New category name <input name="name" maxlength="100" required /></label>
+        <button name="operation" value="create">Add category</button>
+      </form>
+    </section>
+  ))}
+</main>
+<style>
+  .category-manager { padding: 16px; min-width: 0; }
+  header, form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+  header { align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  section { margin-block: 14px; border: 1px solid var(--color-tableBorder); border-radius: 6px; padding: 12px; background: var(--color-tableBackground); }
+  h2 { margin-bottom: 8px; font-size: 1rem; }
+  ul { list-style: none; padding: 0; margin-block: 8px; }
+  li { padding-block: 6px; border-top: 1px solid var(--color-tableBorder); }
+  label { display: grid; gap: 3px; max-width: 100%; }
+  input, select { max-width: 100%; }
+  .reassign { margin-block-start: 5px; }
+  .reassign summary { cursor: pointer; }
+  .reassign form { margin-block-start: 5px; }
+  a { color: inherit; }
+</style>

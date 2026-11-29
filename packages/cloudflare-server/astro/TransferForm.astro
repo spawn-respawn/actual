@@ -1,0 +1,39 @@
+---
+import type { readLedgerTransfer } from '#server/ledger-transfers';
+
+interface Props {
+  transfer: NonNullable<Awaited<ReturnType<typeof readLedgerTransfer>>>;
+  cancelHref: string;
+  error: string;
+  accounts: { id: string; name: string }[];
+  categories: { id: string; name: string }[];
+}
+const { transfer, cancelHref, error, accounts, categories } = Astro.props;
+const date = String(transfer.date ?? '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+const [from, to] = transfer.amount < 0 ? [transfer.account, transfer.pairedAccount] : [transfer.pairedAccount, transfer.account];
+---
+<form class="entry-form" method="post" aria-label="Edit transfer">
+  <input type="hidden" name="action" value="edit-transfer" />
+  <input type="hidden" name="revision" value={transfer.revision} />
+  <p>From <strong>{from}</strong> to <strong>{to}</strong>. Date and amount apply to both accounts.</p>
+  {error && <p class="error" role="alert">{error}</p>}
+  {(['selected', 'paired'] as const).map(side => {
+    const selected = side === 'selected';
+    const account = selected ? transfer.accountId : transfer.pairedAccountId;
+    return <label>{(transfer.amount < 0) === selected ? 'From account' : 'To account'}
+      <select name={side} required>
+        {accounts.map(option => <option value={option.id} selected={option.id === account}>{option.name}</option>)}
+      </select>
+    </label>;
+  })}
+  <label>Category (across the budget boundary)<select name="category">
+    <option value="">No category</option>
+    {transfer.category && !categories.some(option => option.id === transfer.category) &&
+      <option value={transfer.category} selected>Current category (unavailable)</option>}
+    {categories.map(option => <option value={option.id} selected={option.id === transfer.category}>{option.name}</option>)}
+  </select></label>
+  <label>Date<input type="date" name="date" required value={date} /></label>
+  <label>Amount<input class="amount" name="amount" inputmode="decimal" required maxlength="14" value={(Math.abs(transfer.amount) / 100).toFixed(2)} /></label>
+  <label>Notes for {transfer.account}<input name="notes" maxlength="500" value={transfer.notes} /></label>
+  <div class="entry-actions"><button class="primary" type="submit">Save transfer</button><a href={cancelHref}>Cancel</a></div>
+</form>

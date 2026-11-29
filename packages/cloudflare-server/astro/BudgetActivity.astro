@@ -1,0 +1,60 @@
+---
+import type { readBudgetActivity } from '#server/budget-activity';
+
+interface Props {
+  activity: Awaited<ReturnType<typeof readBudgetActivity>>;
+  month: string;
+  returnHref: string;
+  money: (cents: number) => string;
+}
+const { activity, month, returnHref, money } = Astro.props;
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+const pageHref = (page: number) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
+  params.set('activityPage', String(page));
+  return `${Astro.url.pathname}?${params}`;
+};
+const dateLabel = (date: number) => String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+---
+<main id="main" class="ledger activity">
+  <a href={returnHref}>Back to budget</a>
+  <h1>{activity ? `${activity.name} activity` : 'Activity unavailable'}</h1>
+  <p>{monthName}</p>
+  {activity ? (
+    <>
+      <p><strong class="amount">{money(activity.amount)}</strong> · {activity.count} {activity.count === 1 ? 'entry' : 'entries'}</p>
+      {activity.transactions.length ? (
+        <div class="table-scroll" role="region" aria-label="Activity transactions" tabindex="0">
+          <table>
+            <caption class="sr-only">{activity.name} activity for {monthName}</caption>
+            <thead><tr><th scope="col">Date</th><th scope="col">Account</th><th scope="col">Payee</th><th scope="col">Notes</th><th scope="col" class="amount">Amount</th></tr></thead>
+            <tbody>{activity.transactions.map(row => (
+              <tr>
+                <td><time datetime={dateLabel(row.date)}>{dateLabel(row.date)}</time></td>
+                <td><a href={`/accounts/${encodeURIComponent(row.accountId)}`}>{row.account}</a></td>
+                <td>{row.payee || '—'}</td>
+                <td>{row.notes}{Boolean(row.isSplit) && <small> (split)</small>}</td>
+                <td class="amount">{money(row.amount)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p>{activity.count ? 'No transactions on this page.' : 'No transactions for this category in this month.'}</p>}
+      {(activity.page > 1 || activity.hasNext) && (
+        <nav aria-label="Activity pages">
+          {activity.page > 1 && <a href={pageHref(activity.page - 1)}>Previous page</a>}
+          <span>Page {activity.page}</span>
+          {activity.hasNext && <a href={pageHref(activity.page + 1)}>Next page</a>}
+        </nav>
+      )}
+    </>
+  ) : <p>This category or month is not available.</p>}
+</main>
+<style>
+  .activity { min-width: 0; }
+  h1, p, nav { margin-block: 8px; }
+  table { background: var(--color-tableBackground); }
+  time { white-space: nowrap; }
+  a { color: inherit; }
+  nav { display: flex; flex-wrap: wrap; gap: 12px; }
+</style>

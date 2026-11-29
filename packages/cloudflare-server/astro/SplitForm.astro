@@ -1,0 +1,86 @@
+---
+import type { readLedgerSplit } from '#server/ledger-splits';
+
+interface Props {
+  split: NonNullable<Awaited<ReturnType<typeof readLedgerSplit>>>;
+  categories: { id: string; name: string }[];
+  error: string;
+  cancelHref: string;
+  money: (cents: number) => string;
+}
+const { split, categories, error, cancelHref, money } = Astro.props;
+const lines = split.lines.length ? split.lines : [
+  { id: '', amount: split.amount, category: split.category, notes: '' },
+  { id: '', amount: 0, category: null, notes: '' },
+];
+---
+<form data-split-form class="entry-form" method="post" aria-label="Edit split transaction">
+  <input type="hidden" name="action" value="edit-split" />
+  <input type="hidden" name="revision" value={split.revision} />
+  <p>Transaction total: <strong class="amount">{money(split.amount)}</strong>. Use negative amounts for payments.</p>
+  {error && <p class="error" role="alert">{error}</p>}
+  <div data-split-lines>
+  {lines.map((line, index) => (
+    <fieldset>
+      <legend>Split {index + 1}</legend>
+      <input type="hidden" name="splitId" value={line.id} />
+      <label>Category<select name="splitCategory">
+        <option value="">Uncategorized</option>
+        {line.category && !categories.some(category => category.id === line.category) && (
+          <option value={line.category} selected>Current category (unavailable)</option>
+        )}
+        {categories.map(category => <option value={category.id} selected={category.id === line.category}>{category.name}</option>)}
+      </select></label>
+      <label>Amount<input class="amount" name="splitAmount" required inputmode="decimal" maxlength="14" value={(line.amount / 100).toFixed(2)} /></label>
+      <label>Notes<input name="splitNotes" maxlength="500" value={line.notes} /></label>
+      <button type="button" data-remove-split hidden>Remove line</button>
+    </fieldset>
+  ))}
+  </div>
+  <button type="button" data-add-split hidden>Add split line</button>
+  <div class="entry-actions"><button class="primary" type="submit">Save split</button><a href={cancelHref}>Cancel</a></div>
+</form>
+<style>
+  fieldset { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; border: 1px solid var(--color-tableBorder); padding: 8px; }
+</style>
+<script>
+  for (const form of document.querySelectorAll('[data-split-form]')) {
+    const lines = form.querySelector('[data-split-lines]');
+    const add = form.querySelector<HTMLButtonElement>('[data-add-split]');
+    const template = lines?.querySelector('fieldset')?.cloneNode(true);
+    if (!lines || !add || !(template instanceof HTMLFieldSetElement)) continue;
+    for (const input of template.querySelectorAll('input')) input.value = input.name === 'splitAmount' ? '0.00' : '';
+    const category = template.querySelector('select');
+    if (category) category.value = '';
+    const refresh = () => {
+      const rows = lines.querySelectorAll('fieldset');
+      rows.forEach((row, index) => {
+        const legend = row.querySelector('legend');
+        if (legend) legend.textContent = `Split ${index + 1}`;
+        const remove = row.querySelector<HTMLButtonElement>('[data-remove-split]');
+        if (remove) {
+          remove.hidden = false;
+          remove.disabled = rows.length <= 2;
+        }
+      });
+      add.disabled = rows.length >= 50;
+    };
+    add.hidden = false;
+    add.addEventListener('click', () => {
+      if (add.disabled) return;
+      const row = template.cloneNode(true);
+      if (!(row instanceof HTMLFieldSetElement)) return;
+      lines.appendChild(row);
+      refresh();
+      row.querySelector('select')?.focus();
+    });
+    lines.addEventListener('click', event => {
+      const button = event.target;
+      if (!(button instanceof HTMLButtonElement) || !button.matches('[data-remove-split]') || button.disabled) return;
+      button.closest('fieldset')?.remove();
+      refresh();
+      add.focus();
+    });
+    refresh();
+  }
+</script>

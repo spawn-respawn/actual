@@ -65,9 +65,32 @@ operations are `create`, `rename`, `hide`, `show`, `up`, `down`, `delete`, and
 `move` (categories only). Changes to existing items take `id`; category
 creation and moves take `groupId`. To delete a category with history, use
 **Reassign and delete**, or pass `transferId` with the `delete` operation.
-The destination must be a category of the same type. Only empty expense groups
-can be deleted.
-These endpoints are on the Astro server, not the separate API Worker.
+The destination must be a category of the same type. To delete a non-empty
+expense group, use **Reassign and delete group** and choose an expense category
+outside the group. The same `transferId` parameter works for group deletion.
+Select a category’s **Spent** or **Activity** amount to see the transactions
+behind it. The owner-authenticated endpoint
+`GET /api/budget/activity?month=YYYY-MM&category=category-id&page=1` returns
+the category total and up to 50 transactions per page. Apply the latest D1
+migration before running this version.
+These budget-grid endpoints are on the Astro server, not the separate API Worker.
+
+Astro also serves the existing hosted Worker API under `/api`:
+
+| Method | Astro path                                                     |
+| ------ | -------------------------------------------------------------- |
+| GET    | `/api/health`, `/api/list-user-files`                          |
+| GET    | `/api/budget/transactions`, `/api/budget/snapshot`             |
+| PATCH  | `/api/budget/transactions/:id`                                 |
+| POST   | `/api/budget/transactions/batch`, `/api/budget/entities/batch` |
+| POST   | `/api/budget/import`, `/api/budget/import/commit`              |
+| POST   | `/api/budget/snapshot/export`, `/api/budget/snapshot/restore`  |
+
+These routes retain the hosted API’s request and response formats. Except
+for `/api/health`, use the configured owner token as `Authorization: Bearer …`
+or `X-ACTUAL-TOKEN`. Snapshot export and restore still require an optional
+`SNAPSHOTS` R2 binding. The standalone Worker keeps its original paths without
+`/api`; existing clients and import commands do not need to change.
 
 This is a local single-owner prototype, not a full Actual replacement. Do
 not deploy with the development token. In the register, select a transaction's
@@ -75,9 +98,30 @@ date to edit it in place or click its cleared indicator to toggle its status.
 Use the arrow keys to move through the table, Enter to edit, and Escape to
 cancel. Select individual rows or use the header checkbox to apply a cleared
 status to editable rows on the current page.
-Opening balances, splits, transfers, reconciled and pending transactions, and
-closed-account transactions are not editable here. See the
-[UI parity tracker](ASTRO-UI-PARITY.md) for remaining workflows.
+Use **Split transaction** on an ordinary register entry to convert it to a
+split, or select an existing split’s date to edit it. Add or remove lines as
+needed; at least two lines must add up to the original transaction total.
+In an open account, use **Add transfer** to send money to another
+open account. Transfers across the budget boundary require a category on the
+on-budget side. For a linked transfer, select its date to change the date and
+amount on both accounts, the notes on the selected side, or either account.
+Changing an account clears that entry’s cleared status. Opening balances, reconciled and pending
+transactions, and closed-account transactions are not editable here. In an
+open account, choose **Reconcile**, check the cleared balance through the
+statement date, and enter the statement ending balance. A mismatch leaves
+the account unchanged.
+
+Use **Import statement** in an open account to import a CSV with `Date`
+(`YYYY-MM-DD`) and signed `Amount` columns, plus optional `Payee` and `Notes`.
+Imports are limited to 250 rows and 24 KB. Entries start uncleared and
+uncategorized. Identical statements cannot be imported twice into the same
+account, but overlapping files are not matched against existing transactions.
+**Undo statement import** is available only before the next budget write.
+The register can also undo its latest native write (including transaction,
+transfer, split, cleared-status, and reconciliation changes) until another
+budget write occurs. This is single-step undo, not an undo/redo history.
+Apply migrations `0010_statement_imports.sql` and `0011_register_undo.sql`.
+See the [UI parity tracker](ASTRO-UI-PARITY.md) for remaining workflows.
 
 For an isolated write test, initialize a separate database with
 `migrations:local --persist-to /absolute/test/state` and start Astro with

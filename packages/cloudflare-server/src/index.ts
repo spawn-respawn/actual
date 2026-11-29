@@ -39,14 +39,16 @@ export type Env = {
   SINGLE_USER_TOKEN?: string;
 };
 
-async function handleRequest(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
-
-  if (url.pathname !== '/health') {
-    if (url.pathname.startsWith('/budget/')) {
-      return handleBudgetRequest(request, env);
+async function handleRequest(
+  request: Request,
+  env: Env,
+  pathname: string,
+): Promise<Response> {
+  if (pathname !== '/health') {
+    if (pathname.startsWith('/budget/')) {
+      return handleBudgetRequest(request, env, pathname);
     }
-    if (url.pathname === '/list-user-files') {
+    if (pathname === '/list-user-files') {
       return handleHostedFileList(request, env);
     }
     return new Response('Not found', { status: 404 });
@@ -106,8 +108,8 @@ function handleHostedFileList(request: Request, env: Env): Response {
 async function handleBudgetRequest(
   request: Request,
   env: Env,
+  pathname: string,
 ): Promise<Response> {
-  const pathname = new URL(request.url).pathname;
   if (!env.SINGLE_USER_TOKEN) {
     return Response.json(
       { error: 'server is not configured' },
@@ -198,7 +200,8 @@ async function handleBudgetRequest(
       });
     }
 
-    const transactionId = transactionPath(request);
+    const transactionId =
+      request.method === 'PATCH' ? transactionPath(pathname) : null;
     if (request.method === 'PATCH' && transactionId !== null) {
       const patch = parseTransactionPatch(await request.json());
       return Response.json({
@@ -433,8 +436,7 @@ async function sha256(value: string): Promise<string> {
   ).join('');
 }
 
-function transactionPath(request: Request): string | null {
-  const pathname = new URL(request.url).pathname;
+function transactionPath(pathname: string): string | null {
   const prefix = '/budget/transactions/';
   return pathname.startsWith(prefix) && pathname.length > prefix.length
     ? decodeURIComponent(pathname.slice(prefix.length))
@@ -464,18 +466,32 @@ function parseTransactionPatch(value: unknown): TransactionPatch {
   return value as TransactionPatch;
 }
 
+export async function serveHostedApi(
+  request: Request,
+  env: Partial<Env>,
+  pathname?: string,
+): Promise<Response> {
+  try {
+    const route = pathname ?? new URL(request.url).pathname;
+    const { DB } = env;
+    if (!DB) throw new Error('Missing D1 binding');
+    const config = loadRuntimeConfig(env);
+    return applySecurityHeaders(
+      await handleRequest(request, { ...env, DB }, route),
+      config,
+    );
+  } catch {
+    return applySecurityHeaders(
+      Response.json({ status: 'misconfigured' }, { status: 503 }),
+      { isProduction: env.ENVIRONMENT === 'production' },
+    );
+  }
+}
+
 // Workers modules require a default export for their request handler.
 // oxlint-disable-next-line import/no-default-export
 export default {
-  async fetch(request, env): Promise<Response> {
-    try {
-      const config = loadRuntimeConfig(env);
-      return applySecurityHeaders(await handleRequest(request, env), config);
-    } catch {
-      return applySecurityHeaders(
-        Response.json({ status: 'misconfigured' }, { status: 503 }),
-        { isProduction: env.ENVIRONMENT === 'production' },
-      );
-    }
+  fetch(request, env) {
+    return serveHostedApi(request, env);
   },
 } satisfies ExportedHandler<Env>;

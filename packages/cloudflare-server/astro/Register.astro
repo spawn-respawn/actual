@@ -10,10 +10,12 @@ interface Props {
   href: (search: string, page?: number) => string;
   money: (cents: number) => string;
   editHref: (id: string) => string;
+  splitHref: (id: string) => string;
+  transferHref: (id: string) => string;
   editId: string | null;
   returnHref: string;
 }
-const { entries, showAccount, search, page, hasNext, href, money, editHref, editId, returnHref } = Astro.props;
+const { entries, showAccount, search, page, hasNext, href, money, editHref, splitHref, transferHref, editId, returnHref } = Astro.props;
 const dateLabel = (date: number | null) =>
   date ? String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$2/$3/$1') : '';
 ---
@@ -59,11 +61,15 @@ const dateLabel = (date: number | null) =>
               <a class="date-edit" href={editHref(entry.id)} aria-label={`Edit transaction on ${dateLabel(entry.date) || 'an unknown date'}`}>
                 {dateLabel(entry.date) || 'Edit'}
               </a>
+            ) : entry.splitEditable ? (
+              <a class="date-edit" href={splitHref(entry.id)} aria-label={`Edit split on ${dateLabel(entry.date) || 'an unknown date'}`}>{dateLabel(entry.date) || 'Edit split'}</a>
+            ) : entry.transferEditable ? (
+              <a class="date-edit" href={transferHref(entry.id)} aria-label={`Edit transfer on ${dateLabel(entry.date) || 'an unknown date'}`}>{dateLabel(entry.date) || 'Edit transfer'}</a>
             ) : dateLabel(entry.date)}</td>
             {showAccount && <td>{entry.account}</td>}
             <td>{entry.opening ? 'Starting Balance' : entry.payee}</td>
             <td class="notes">{entry.notes}</td>
-            <td>{entry.category}</td>
+            <td>{entry.category}{entry.editable && entry.date && <a href={splitHref(entry.id)}>Split transaction</a>}</td>
             <td class="amount">{entry.amount < 0 ? money(-entry.amount) : ''}</td>
             <td class="amount">{entry.amount >= 0 ? money(entry.amount) : ''}</td>
             <td class="cleared">

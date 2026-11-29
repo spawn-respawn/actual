@@ -26,6 +26,9 @@
     "test": "vitest --run",
     "typecheck": "tsgo -b && tsc-strict"
   },
+  "dependencies": {
+    "csv-parse": "^7.0.1"
+  },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
     "@astrojs/cloudflare": "^14.4.9",

@@ -1,3 +1,5 @@
+import { budgetActivityTotals, monthEnd } from './budget-activity';
+
 type Group = { id: string; name: string; income: number; hidden: number };
 type Category = {
   id: string;
@@ -201,9 +203,6 @@ export async function readBudgetMonths(db: D1Database, months: number[]) {
     throw new RangeError('Expected one to three valid budget months');
   }
   const month = Math.max(...months);
-  const lastDay = new Date(
-    Date.UTC(Math.floor(month / 100), month % 100, 0),
-  ).getUTCDate();
   const [
     preferences,
     groups,
@@ -233,22 +232,7 @@ export async function readBudgetMonths(db: D1Database, months: number[]) {
         THEN 'reflect_budgets' ELSE 'zero_budgets' END
         AND CAST(json_extract(row_json, '$.month') AS INTEGER) <= ?`)
       .bind(month),
-    // Like Actual's v_transactions_internal_alive: count split children with
-    // live parents, not the parents themselves, and exclude off-budget legs.
-    // Native categories may not yet have an imported mapping row.
-    db
-      .prepare(`SELECT t.date / 100 AS month,
-        CASE WHEN m.record_key IS NULL THEN t.category_id ELSE json_extract(m.row_json, '$.transferId') END AS category,
-        SUM(t.amount) AS amount
-      FROM budget_transactions t
-      JOIN budget_accounts a ON a.id = t.account_id AND a.offbudget = 0
-      LEFT JOIN budget_transactions p ON t.is_child = 1 AND p.id = t.parent_id
-      LEFT JOIN budget_records m ON m.table_name = 'category_mapping' AND m.record_key = t.category_id
-      WHERE t.tombstone = 0 AND t.is_parent = 0 AND t.category_id IS NOT NULL
-        AND (t.is_child = 0 OR p.tombstone = 0)
-        AND t.date BETWEEN 19000101 AND ?
-      GROUP BY 1, 2`)
-      .bind(month * 100 + lastDay),
+    budgetActivityTotals(db, monthEnd(month)),
     db.prepare(`SELECT CAST(REPLACE(json_extract(row_json, '$.id'), '-', '') AS INTEGER) AS month,
         COALESCE(json_extract(row_json, '$.buffered'), 0) AS amount
       FROM budget_records WHERE table_name = 'zero_budget_months'`),
