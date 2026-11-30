@@ -106,7 +106,7 @@
     "node": ">=22.18.0",
     "npm": ">=11.20.0"
   },
-  "packageManager": "npm@11.20.0",
+  "packageManager": "npm@11.21.3",
   "allowScripts": {
     "argon2": true,
     "bcrypt": true,

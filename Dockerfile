@@ -5,8 +5,8 @@
 # you are doing.
 ###################################################
 
-FROM node:24-bookworm AS dev
+FROM node:26.13.1-bookworm AS dev
 RUN apt-get update -y && apt-get upgrade -y && apt-get install -y openssl
-RUN npm install --global npm@11.20.0
+RUN npm install --global npm@11.21.3
 WORKDIR /app
 CMD ["sh", "./bin/docker-start"]

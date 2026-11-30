@@ -1,12 +1,3 @@
-import {
-  compile,
-  middleware,
-  prefixer,
-  rulesheet,
-  serialize,
-  stringify,
-} from 'stylis';
-
 import type { CSSProperties } from './styles';
 
 type Style =
@@ -42,8 +33,20 @@ function declarations(style: Style): string {
         /^(Webkit|Moz|ms|O)([A-Z])/,
         (_, _prefix, c: string) => c.toLowerCase(),
       );
-      const declaration = (entry: string | number) =>
-        `${property}:${entry}${typeof entry === 'number' && entry !== 0 && !key.startsWith('--') && !unitlessProperties.has(unprefixed) ? 'px' : ''};`;
+      const declaration = (entry: string | number) => {
+        const unit =
+          typeof entry === 'number' &&
+          entry !== 0 &&
+          !key.startsWith('--') &&
+          !unitlessProperties.has(unprefixed)
+            ? 'px'
+            : '';
+        const value = `${entry}${unit}`;
+        // Older supported Safari releases still require prefixed user-select.
+        const prefix =
+          property === 'user-select' ? `-webkit-user-select:${value};` : '';
+        return `${prefix}${property}:${value};`;
+      };
       if (
         Array.isArray(value) &&
         value.every(
@@ -85,25 +88,9 @@ export function styleClass(...styles: Style[]) {
     }
     const sheet = styleElement.sheet;
     if (sheet) {
-      serialize(
-        compile(`.${name}{${body}}`),
-        middleware([
-          prefixer,
-          stringify,
-          rulesheet(rule => {
-            try {
-              sheet.insertRule(rule, sheet.cssRules.length);
-            } catch (error) {
-              // Browsers reject vendor-prefixed selectors intended for other engines.
-              if (
-                !(error instanceof DOMException) ||
-                error.name !== 'SyntaxError'
-              )
-                throw error;
-            }
-          }),
-        ]),
-      );
+      // The browser parses nested selectors and at-rules directly. Invalid
+      // declarations and selectors are ignored without dropping valid siblings.
+      sheet.insertRule(`.${name}{${body}}`, sheet.cssRules.length);
     }
   }
   return name;
