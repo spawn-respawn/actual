@@ -4,7 +4,6 @@ import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
@@ -99,55 +98,15 @@ function PrivacyOverlay({ children, ...props }) {
 
   return (
     <View
-      className={css(
-        [
-          {
-            display: 'inline-flex',
-            flexGrow: 1,
-            position: 'relative',
-            ' > div:first-child': {
-              opacity: 0,
-            },
-            ' > div:nth-child(2)': {
-              display: 'flex',
-            },
-            '&:hover': {
-              ' > div:first-child': {
-                opacity: 1,
-              },
-              ' > div:nth-child(2)': {
-                display: 'none',
-              },
-            },
-          },
-        ],
-        style,
-      )}
+      className="tw:privacy-overlay"
+      style={{ display: 'inline-flex', flexGrow: 1, ...style }}
       {...restProps}
     >
-      <div
-        className={css([
-          {
-            display: 'flex',
-            flexGrow: 1,
-          },
-        ])}
-      >
-        {children}
-      </div>
+      <div className="tw:flex tw:grow">{children}</div>
 
       <div
         aria-hidden="true"
-        className={css({
-          flexDirection: 'column',
-          fontFamily: 'Redacted Script',
-          height: '100%',
-          inset: 0,
-          justifyContent: 'center',
-          pointerEvents: 'none',
-          position: 'absolute',
-          width: '100%',
-        })}
+        className="tw:pointer-events-none tw:absolute tw:inset-0 tw:size-full tw:flex-col tw:justify-center tw:[font-family:'Redacted_Script']"
       >
         <RedactedContent>{children}</RedactedContent>
       </div>

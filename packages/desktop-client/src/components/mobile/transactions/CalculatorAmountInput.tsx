@@ -13,7 +13,6 @@ import { theme } from '@actual-app/components/theme';
 import { evalArithmetic } from '@actual-app/core/shared/arithmetic';
 import { isIOS } from '@actual-app/core/shared/platform';
 import { amountToCurrency } from '@actual-app/core/shared/util';
-import { css, cx } from '@emotion/css';
 
 import { makeAmountFullStyle } from '#components/budget/util';
 
@@ -57,13 +56,6 @@ export type CalculatorAmountInputProps = {
   autoFocusIndirect?: boolean;
   disabled?: boolean;
 };
-
-const placeholderClassName = css({
-  '&[data-focused]::placeholder': {
-    color: 'transparent',
-  },
-  '::placeholder': { color: theme.pageTextSubdued },
-});
 
 export const CalculatorAmountInput = memo(function CalculatorAmountInput({
   value,
@@ -204,10 +196,7 @@ export const CalculatorAmountInput = memo(function CalculatorAmountInput({
         }}
         inputMode="none"
         autoCapitalize="none"
-        className={cx(
-          variant === 'normal' && defaultInputClassName,
-          placeholderClassName,
-        )}
+        className={`${variant === 'normal' ? defaultInputClassName : ''} tw:placeholder:text-page-subdued! tw:[&[data-focused]::placeholder]:text-transparent!`}
         style={{
           ...makeAmountFullStyle(liveValue, {
             positiveColor: theme.numberPositive,

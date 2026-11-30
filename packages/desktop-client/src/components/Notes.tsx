@@ -5,24 +5,12 @@ import ReactMarkdown from 'react-markdown';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 import rehypeExternalLinks from 'rehype-external-links';
 import remarkGfm from 'remark-gfm';
 
-import {
-  markdownBaseStyles,
-  remarkBreaks,
-  sequentialNewlinesPlugin,
-} from '#util/markdown';
+import { remarkBreaks, sequentialNewlinesPlugin } from '#util/markdown';
 
 const remarkPlugins = [sequentialNewlinesPlugin, remarkGfm, remarkBreaks];
-
-const markdownStyles = css(markdownBaseStyles, {
-  display: 'block',
-  maxWidth: 350,
-  padding: 8,
-});
 
 type NotesProps = {
   notes: string;
@@ -55,22 +43,18 @@ export function Notes({
   return editable ? (
     <textarea
       ref={textAreaRef}
-      className={css({
-        border: '1px solid ' + theme.buttonNormalBorder,
-        padding: 7,
-        ...(!isNarrowWidth && { minWidth: 350, minHeight: 120 }),
-        outline: 'none',
-        backgroundColor: theme.tableBackground,
-        color: theme.tableText,
-        ...getStyle?.(editable),
-      })}
+      className={`tw:border tw:border-solid tw:border-[var(--color-buttonNormalBorder)] tw:bg-table-surface tw:p-[7px] tw:text-[var(--color-tableText)] tw:outline-none ${isNarrowWidth ? '' : 'tw:min-w-[350px] tw:min-h-[120px]'}`}
+      style={getStyle?.(editable)}
       value={notes || ''}
       onChange={e => onChange?.(e.target.value)}
       onBlur={e => onBlur?.(e.target.value)}
       placeholder={t('Notes (markdown supported)')}
     />
   ) : (
-    <Text className={css([markdownStyles, getStyle?.(false)])}>
+    <Text
+      className="tw:markdown-content tw:block tw:max-w-[350px] tw:p-[8px]"
+      style={getStyle?.(false)}
+    >
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={[

@@ -34,7 +34,6 @@ import {
 import { Input } from '@actual-app/components/input';
 import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
-import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import {
@@ -44,7 +43,6 @@ import {
   getShortYearFormat,
   getShortYearRegex,
 } from '@actual-app/core/shared/months';
-import { css } from '@emotion/css';
 import { CalendarDate } from '@internationalized/date';
 import { addDays, format, isValid, parse, parseISO, subDays } from 'date-fns';
 
@@ -70,75 +68,6 @@ function fromCalendarDate(date: CalendarDate): Date {
 }
 
 const calendarShadow = '0 0px 4px rgba(0, 0, 0, .25)';
-
-const pickerStyles: CSSProperties = {
-  '& .react-aria-Calendar': {
-    color: theme.calendarText,
-    background: theme.calendarBackground,
-    boxShadow: calendarShadow,
-    borderRadius: 4,
-    padding: 10,
-  },
-  '& .calendar-header': {
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-    '& button': {
-      color: 'inherit',
-      background: 'none',
-      border: 'none',
-      borderRadius: 4,
-      padding: 5,
-      cursor: 'pointer',
-      display: 'flex',
-      '&:hover': { backgroundColor: theme.calendarItemBackground },
-    },
-  },
-  '& .calendar-header-title': {
-    fontWeight: 'bold',
-    fontSize: 14,
-    margin: 0,
-    backgroundColor: theme.calendarBackground,
-  },
-  '& .react-aria-CalendarGrid': {
-    borderCollapse: 'collapse',
-  },
-  '& .react-aria-CalendarHeaderCell': {
-    color: theme.calendarItemText,
-    fontWeight: 'normal',
-    textAlign: 'center',
-    padding: '2px 0',
-  },
-  '& .react-aria-CalendarCell': {
-    width: 28,
-    height: 28,
-    lineHeight: '28px',
-    textAlign: 'center',
-    cursor: 'pointer',
-    backgroundColor: theme.calendarItemBackground,
-    color: theme.calendarItemText,
-
-    '&[data-outside-month]': {
-      opacity: 0.4,
-    },
-    '&[data-today]': {
-      textDecoration: 'underline',
-    },
-    '&[data-selected]': {
-      backgroundColor: theme.calendarSelectedBackground,
-      borderRadius: 4,
-    },
-    '&[data-disabled]': {
-      opacity: 0.4,
-      cursor: 'default',
-    },
-    '&[data-focus-visible]': {
-      outline: `2px solid ${theme.calendarSelectedBackground}`,
-    },
-  },
-};
 
 type DatePickerProps = {
   value: string;
@@ -222,28 +151,7 @@ const DatePicker = forwardRef<DatePickerForwardedRef, DatePickerProps>(
 
     return (
       <View
-        className={css([
-          pickerStyles,
-          attached && {
-            '& .react-aria-Calendar': {
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
-              boxShadow: 'none',
-            },
-          },
-          // Embedded: stretch the grid to the container with equal columns
-          // (same technique as DayRangeCalendar). The container must have a
-          // definite width — a 100%-wide table blows up shrink-to-fit boxes.
-          embedded && {
-            '& .react-aria-Calendar': { width: '100%' },
-            '& .react-aria-CalendarGrid': {
-              width: '100%',
-              tableLayout: 'fixed',
-            },
-            '& .react-aria-CalendarCell': { width: 'auto' },
-          },
-          { flex: 1 },
-        ])}
+        className={`tw:single-date-picker tw:flex-1 ${attached ? 'tw:date-picker-attached' : ''} ${embedded ? 'tw:date-picker-embedded' : ''}`}
         data-date-picker
         onMouseDown={e => e.preventDefault()}
       >

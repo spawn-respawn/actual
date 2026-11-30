@@ -13,7 +13,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
-import { css } from '@emotion/css';
 
 import { sync } from '#app/appSlice';
 import { loadAllFiles } from '#budgetfiles/budgetfilesSlice';
@@ -106,12 +105,7 @@ export function CreateEncryptionKeyModal({
                   </Link>
                 </Paragraph>
                 <Paragraph>
-                  <ul
-                    className={css({
-                      marginTop: 0,
-                      '& li': { marginBottom: 8 },
-                    })}
-                  >
+                  <ul className="tw:mt-0 tw:[&_li]:mb-[8px]">
                     <li>
                       <Trans>
                         <strong>Important:</strong> if you forget this password{' '}

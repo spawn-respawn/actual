@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 
 import { AlignedText } from '@actual-app/components/aligned-text';
 import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 import * as d from 'date-fns';
 import {
   Bar,
@@ -61,16 +60,7 @@ function CustomTooltip({
   const [{ payload: data }] = payload;
 
   return (
-    <div
-      className={css({
-        pointerEvents: 'none',
-        borderRadius: 2,
-        boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-        backgroundColor: theme.menuBackground,
-        color: theme.menuItemText,
-        padding: 10,
-      })}
-    >
+    <div className="tw:report-tooltip tw:pointer-events-none">
       <div>
         <div style={{ marginBottom: 10 }}>
           <strong>

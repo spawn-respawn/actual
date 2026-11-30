@@ -10,7 +10,6 @@ import { theme as themeStyle } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import type { DarkTheme, Theme } from '@actual-app/core/types/prefs';
-import { css } from '@emotion/css';
 
 import { useSidebar } from '#components/sidebar/SidebarProvider';
 import { useGlobalPref } from '#hooks/useGlobalPref';
@@ -229,12 +228,7 @@ export function ThemeSettings() {
                     onChange={handleThemeChange}
                     value={getCurrentValue()}
                     options={buildOptions()}
-                    className={css({
-                      '&[data-hovered]': {
-                        backgroundColor: themeStyle.buttonNormalBackgroundHover,
-                      },
-                      maxWidth: '100%',
-                    })}
+                    className="tw:max-w-full"
                   />
                   {hasCustomCssOverride && (
                     <Button
@@ -265,13 +259,7 @@ export function ThemeSettings() {
                           : 'light'
                       }
                       options={buildLightOptions()}
-                      className={css({
-                        '&[data-hovered]': {
-                          backgroundColor:
-                            themeStyle.buttonNormalBackgroundHover,
-                        },
-                        maxWidth: '100%',
-                      })}
+                      className="tw:max-w-full"
                     />
                   </Column>
                   <Column title={t('Dark theme')}>
@@ -283,13 +271,7 @@ export function ThemeSettings() {
                           : darkTheme
                       }
                       options={buildDarkOptions()}
-                      className={css({
-                        '&[data-hovered]': {
-                          backgroundColor:
-                            themeStyle.buttonNormalBackgroundHover,
-                        },
-                        maxWidth: '100%',
-                      })}
+                      className="tw:max-w-full"
                     />
                   </Column>
                 </>

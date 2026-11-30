@@ -68,7 +68,7 @@ export function makeAmountGrey(value: number | string | null): CSSProperties {
     : null;
 }
 
-export function makeBalanceAmountStyle(
+export function getBalanceAmountColor(
   value: number,
   goalValue?: number | null,
   budgetedValue?: number | null,
@@ -83,23 +83,19 @@ export function makeBalanceAmountStyle(
   const currencyValue = normalizeIntegerValue(value);
 
   if (currencyValue < 0) {
-    return { color: theme.budgetNumberNegative };
+    return 'budgetNumberNegative';
   }
 
   if (goalValue == null) {
-    const greyed = makeAmountGrey(currencyValue);
-    if (greyed) {
-      return greyed;
-    }
-    return { color: theme.budgetNumberPositive };
+    return currencyValue === 0 ? 'budgetNumberZero' : 'budgetNumberPositive';
   } else {
     const budgetedAmount = normalizeIntegerValue(budgetedValue);
     const goalAmount = normalizeIntegerValue(goalValue);
 
     if (budgetedAmount < goalAmount) {
-      return { color: theme.templateNumberUnderFunded };
+      return 'templateNumberUnderFunded';
     }
-    return { color: theme.templateNumberFunded };
+    return 'templateNumberFunded';
   }
 }
 

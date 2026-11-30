@@ -8,7 +8,6 @@ import type {
 } from 'react';
 
 import { Button } from '@actual-app/components/button';
-import type { CSSProperties as EmotionCSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -18,7 +17,6 @@ import {
   currencyToAmount,
   reapplyThousandSeparators,
 } from '@actual-app/core/shared/util';
-import { css } from '@emotion/css';
 
 import { makeAmountFullStyle } from '#components/budget/util';
 import { useMergedRefs } from '#hooks/useMergedRefs';
@@ -173,9 +171,7 @@ export type FocusableAmountInputProps = Omit<AmountInputProps, 'onFocus'> & {
   focused?: boolean;
   disabled?: boolean;
   focusedStyle?: CSSProperties;
-  buttonProps?: Omit<ComponentPropsWithRef<typeof Button>, 'style'> & {
-    style?: EmotionCSSProperties;
-  };
+  buttonProps?: ComponentPropsWithRef<typeof Button>;
   onFocus?: (event?: FocusEvent<HTMLInputElement>) => void;
 };
 
@@ -277,13 +273,17 @@ export const FocusableAmountInput = memo(function FocusableAmountInput({
           // Defines how far touch can start away from the button
           // hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
           {...buttonProps}
-          className={css({
-            ...(buttonProps && buttonProps.style),
-            ...(focused && { display: 'none' }),
-            '&[data-pressed]': {
-              backgroundColor: 'transparent',
-            },
-          })}
+          style={renderProps => {
+            const customStyle =
+              typeof buttonProps?.style === 'function'
+                ? buttonProps.style(renderProps)
+                : buttonProps?.style;
+            return {
+              ...customStyle,
+              ...(focused && { display: 'none' }),
+              ...(renderProps.isPressed && { backgroundColor: 'transparent' }),
+            };
+          }}
           variant="bare"
         >
           <View

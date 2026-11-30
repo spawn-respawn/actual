@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
 
-import { css } from '@emotion/css';
-
 import { Button } from '#Button';
 import type { CSSProperties } from '#styles';
 import { theme } from '#theme';
@@ -22,18 +20,19 @@ export function ModeButton({
   return (
     <Button
       variant="bare"
-      className={css({
+      style={({ isHovered, isPressed }) => ({
         padding: '5px 10px',
-        backgroundColor: theme.menuBackground,
+        ...(!isHovered &&
+          !isPressed && { backgroundColor: theme.menuBackground }),
         fontSize: 'inherit',
         ...style,
         ...(selected && {
-          backgroundColor: theme.buttonPrimaryBackground,
-          color: theme.buttonPrimaryText,
-          ':hover': {
-            backgroundColor: theme.buttonPrimaryBackgroundHover,
-            color: theme.buttonPrimaryTextHover,
-          },
+          backgroundColor: isHovered
+            ? theme.buttonPrimaryBackgroundHover
+            : theme.buttonPrimaryBackground,
+          color: isHovered
+            ? theme.buttonPrimaryTextHover
+            : theme.buttonPrimaryText,
         }),
       })}
       onPress={onSelect}

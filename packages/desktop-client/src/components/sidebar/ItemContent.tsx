@@ -1,14 +1,12 @@
 import React from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 
 import { Button } from '@actual-app/components/button';
-import type { CSSProperties } from '@actual-app/components/styles';
-import type { View } from '@actual-app/components/view';
 
 import { Link } from '#components/common/Link';
 
 type ItemContentProps = {
-  style: ComponentProps<typeof View>['style'];
+  style: CSSProperties;
   to: string;
   onClick: ComponentProps<typeof Button>['onPress'];
   activeStyle: CSSProperties;
@@ -37,7 +35,13 @@ export function ItemContent({
       {children}
     </Button>
   ) : (
-    <Link variant="internal" to={to} style={style} activeStyle={activeStyle}>
+    <Link
+      variant="internal"
+      to={to}
+      style={style}
+      activeStyle={activeStyle}
+      className="tw:[&:hover]:bg-[var(--color-sidebarItemBackgroundHover)]"
+    >
       {children}
     </Link>
   );

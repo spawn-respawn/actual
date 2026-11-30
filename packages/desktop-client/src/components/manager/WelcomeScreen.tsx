@@ -9,7 +9,6 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css, keyframes } from '@emotion/css';
 
 import { createBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
@@ -19,21 +18,6 @@ import { useReducedMotion } from '#hooks/useReducedMotion';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
-const fadeInUp = keyframes({
-  from: { opacity: 0, transform: 'translateY(12px)' },
-  to: { opacity: 1, transform: 'translateY(0)' },
-});
-
-function entrance(delay: number) {
-  return css({
-    animationName: fadeInUp,
-    animationDuration: '500ms',
-    animationTimingFunction: 'ease-out',
-    animationFillMode: 'backwards',
-    animationDelay: `${delay}ms`,
-  });
-}
-
 export function WelcomeScreen() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -41,8 +25,7 @@ export function WelcomeScreen() {
   const { isNarrowWidth } = useResponsive();
   const isReducedMotion = useReducedMotion();
 
-  const entranceClass = (delay: number) =>
-    isReducedMotion ? undefined : entrance(delay);
+  const entranceClass = isReducedMotion ? '' : 'tw:animate-welcome-entrance';
 
   const buttonStyle = {
     fontSize: 15,
@@ -68,7 +51,7 @@ export function WelcomeScreen() {
       }}
     >
       <View
-        className={entranceClass(0)}
+        className={entranceClass}
         style={{ alignItems: 'center', gap: 10, flexShrink: 0 }}
       >
         <SvgLogo
@@ -91,7 +74,7 @@ export function WelcomeScreen() {
       </View>
 
       <View
-        className={entranceClass(150)}
+        className={`${entranceClass} tw:[animation-delay:150ms]`}
         style={{ alignItems: 'center', flexShrink: 0 }}
       >
         <Paragraph
@@ -106,7 +89,7 @@ export function WelcomeScreen() {
       </View>
 
       <View
-        className={entranceClass(300)}
+        className={`${entranceClass} tw:[animation-delay:300ms]`}
         style={{
           width: '100%',
           maxWidth: 400,
@@ -140,7 +123,7 @@ export function WelcomeScreen() {
       </View>
 
       <View
-        className={entranceClass(450)}
+        className={`${entranceClass} tw:[animation-delay:450ms]`}
         style={{
           alignItems: 'center',
           gap: isNarrowWidth ? 12 : 5,

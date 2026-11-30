@@ -6,7 +6,6 @@ import { Input } from '@actual-app/components/input';
 import type { InputProps } from '@actual-app/components/input';
 import { styles } from '@actual-app/components/styles';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
-import { css, cx } from '@emotion/css';
 
 import { useFormat } from '#hooks/useFormat';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
@@ -14,9 +13,8 @@ import { usePrivacyMode } from '#hooks/usePrivacyMode';
 // In privacy mode the amount renders in the redaction font, with the same
 // reveal affordance as PrivacyFilter: squiggles at rest, readable while
 // hovered or being edited
-const REDACTED_INPUT_CLASS = css({
-  '&:not(:focus):not(:hover)': { fontFamily: 'Redacted Script' },
-});
+const REDACTED_INPUT_CLASS =
+  "tw:[&:not(:focus):not(:hover)]:[font-family:'Redacted_Script']!";
 
 type FinancialInputProps = Omit<
   InputProps,
@@ -107,12 +105,7 @@ export function FinancialInput({
           ? // The caller's className may be react-aria's function form, so
             // compose through it rather than assuming a string
             renderProps =>
-              cx(
-                typeof className === 'function'
-                  ? className(renderProps)
-                  : className,
-                REDACTED_INPUT_CLASS,
-              )
+              `${typeof className === 'function' ? (className(renderProps) ?? '') : (className ?? '')} ${REDACTED_INPUT_CLASS}`
           : className
       }
       style={{ ...restProps.style, ...styles.tnum }}

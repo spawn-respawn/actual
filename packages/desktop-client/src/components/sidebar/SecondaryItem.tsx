@@ -61,8 +61,7 @@ export function SecondaryItem({
           ...accountNameStyle,
           color: theme.sidebarItemText,
           paddingLeft: 14 + indent,
-          fontWeight: bold ? fontWeight : null,
-          ':hover': { backgroundColor: theme.sidebarItemBackgroundHover },
+          fontWeight: bold ? fontWeight : undefined,
         }}
         to={to}
         onClick={onClick}
@@ -70,7 +69,7 @@ export function SecondaryItem({
           borderLeft: '4px solid ' + theme.sidebarItemTextSelected,
           paddingLeft: 14 - 4 + indent,
           color: theme.sidebarItemTextSelected,
-          fontWeight: bold ? fontWeight : null,
+          fontWeight: bold ? fontWeight : undefined,
         }}
       >
         {content}

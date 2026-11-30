@@ -29,8 +29,7 @@ export const SidebarCategoryButtons = ({
         <View style={{ flexShrink: 0 }}>
           <CategoryAutomationButton
             category={category}
-            style={dragging ? { color: 'currentColor' } : undefined}
-            defaultColor={theme.pageTextLight}
+            defaultColor={dragging ? 'currentColor' : theme.pageTextLight}
             showPlaceholder={!!notes}
           />
         </View>

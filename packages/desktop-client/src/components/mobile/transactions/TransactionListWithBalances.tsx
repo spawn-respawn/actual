@@ -158,11 +158,7 @@ export function TransactionListWithBalances({
         <PullToRefresh
           isPullable={!isLoading && !!onRefresh}
           onRefresh={async () => onRefresh?.()}
-          style={{
-            '& .ptr__children': {
-              display: 'flex',
-            },
-          }}
+          className="tw:pull-to-refresh-flex"
         >
           <TransactionList
             isLoading={isLoading}

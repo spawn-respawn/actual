@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import type { CSSProperties } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgAdd } from '@actual-app/components/icons/v1';
 import { styles } from '@actual-app/components/styles';
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as Platform from '@actual-app/core/shared/platform';
-import { css } from '@emotion/css';
 import { Resizable } from 're-resizable';
 
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
@@ -91,22 +88,15 @@ export function Sidebar() {
       >
         <View
           innerRef={containerRef}
-          className={css({
-            color: theme.sidebarItemText,
-            height: '100%',
-            backgroundColor: theme.sidebarBackground,
-            '& .float': {
-              opacity: isFloating ? 1 : 0,
-              transition: 'opacity .25s, width .25s',
-              width: hasWindowButtons || isFloating ? null : 0,
-            } as CSSProperties,
-            '&:hover .float': {
-              opacity: 1,
-              width: hasWindowButtons ? null : 'auto',
-            } as CSSProperties,
-            flex: 1,
-            ...styles.darkScrollbar,
-          })}
+          className={[
+            'tw:sidebar-surface',
+            isFloating ? 'tw:sidebar-floating' : '',
+            hasWindowButtons ? '' : 'tw:sidebar-toggle-hover',
+            !hasWindowButtons && !isFloating
+              ? 'tw:sidebar-toggle-collapsed'
+              : '',
+            styles.darkScrollbar ? 'tw:dark-scrollbar' : '',
+          ].join(' ')}
         >
           <BudgetName>
             {!sidebar.alwaysFloats && (

@@ -7,7 +7,6 @@ import { SvgMenu } from '@actual-app/components/icons/v1';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { Toggle } from '@actual-app/components/toggle';
-import { css } from '@emotion/css';
 
 import { isTransactionTableColumnLocked } from '#components/transactions/table/columns';
 import type {
@@ -33,27 +32,7 @@ export function TransactionTableColumnListItem({
     <GridListItem
       id={column.id}
       textValue={label}
-      className={css({
-        display: 'flex',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        padding: '8px 10px',
-        marginBottom: 4,
-        borderRadius: 6,
-        border: '1px solid ' + theme.tableBorder,
-        backgroundColor: theme.tableBackground,
-        outline: 'none',
-        '&[data-hovered]': {
-          backgroundColor: theme.tableRowBackgroundHover,
-        },
-        '&[data-dragging]': {
-          opacity: 0.5,
-        },
-        '&[data-focus-visible]': {
-          boxShadow: '0 0 0 2px ' + theme.formInputBorderSelected,
-        },
-      })}
+      className="tw:mb-[4px] tw:flex tw:flex-row tw:items-center tw:gap-[10px] tw:rounded-[6px] tw:border tw:border-solid tw:border-table-border tw:bg-table-surface tw:px-[10px] tw:py-[8px] tw:outline-none tw:data-hovered:bg-table-row-hover tw:data-dragging:opacity-50 tw:data-focus-visible:[box-shadow:0_0_0_2px_var(--color-formInputBorderSelected)]"
     >
       <Button
         slot="drag"

@@ -20,7 +20,6 @@ import {
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 import { Command } from 'cmdk';
 
 import { useAccounts } from '#hooks/useAccounts';
@@ -273,99 +272,30 @@ export function CommandBar() {
       label={t('Command Bar')}
       aria-label={t('Command Bar')}
       shouldFilter={false}
-      className={css({
-        position: 'fixed',
-        top: '30%',
-        left: '50%',
-        transform: 'translate(-50%, -30%)',
-        width: '90%',
-        maxWidth: '600px',
-        backgroundColor: 'var(--color-modalBackground)',
-        border: '1px solid var(--color-modalBorder)',
-        color: 'var(--color-pageText)',
-        borderRadius: '8px',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
-        overflow: 'hidden',
-        zIndex: 3001,
-      })}
+      className="tw:command-palette"
     >
       <Command.Input
         autoFocus
         placeholder={t('Search {{budgetName}}...', { budgetName })}
         value={search}
         onValueChange={setSearch}
-        className={css({
-          width: '100%',
-          padding: '12px 16px',
-          fontSize: '1rem',
-          border: 'none',
-          borderBottom: '1px solid var(--color-tableBorderSeparator)',
-          backgroundColor: 'transparent',
-          color: 'var(--color-pageText)',
-          outline: 'none',
-          '&::placeholder': {
-            color: 'var(--color-pageTextSubdued)',
-          },
-        })}
+        className="tw:command-palette-input"
       />
-      <Command.List
-        className={css({
-          maxHeight: '300px',
-          overflowY: 'auto',
-          padding: '8px 0',
-          // Hide the scrollbar
-          scrollbarWidth: 'none',
-          '&::-webkit-scrollbar': {
-            display: 'none',
-          },
-          // Ensure content is still scrollable
-          msOverflowStyle: 'none',
-        })}
-      >
+      <Command.List className="tw:command-palette-list">
         {filteredSections.map(
           section =>
             !!section.items.length && (
               <Command.Group
                 key={section.key}
                 heading={section.heading}
-                className={css({
-                  padding: '0 8px',
-                  '& [cmdk-group-heading]': {
-                    padding: '8px 8px 4px',
-                    fontSize: '0.8rem',
-                    fontWeight: 500,
-                    color: 'var(--color-pageTextSubdued)',
-                    textTransform: 'uppercase',
-                  },
-                })}
+                className="tw:command-palette-group"
               >
                 {section.items.map(({ id, name, Icon, content }) => (
                   <Command.Item
                     key={id}
                     onSelect={() => section.onSelect({ id })}
                     value={name}
-                    className={css({
-                      padding: '8px 16px',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem',
-                      borderRadius: '4px',
-                      margin: '0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      // Avoid showing mouse hover styles when using keyboard navigation
-                      '[data-cmdk-list]:not([data-cmdk-list-nav-active]) &:hover':
-                        {
-                          backgroundColor:
-                            'var(--color-menuItemBackgroundHover)',
-                          color: 'var(--color-menuItemTextHover)',
-                        },
-
-                      "&[data-selected='true']": {
-                        backgroundColor: 'var(--color-menuItemBackgroundHover)',
-                        color: 'var(--color-menuItemTextHover)',
-                      },
-                    })}
+                    className="tw:command-palette-item"
                   >
                     <Icon width={16} height={16} />
                     {content || name}
@@ -376,14 +306,7 @@ export function CommandBar() {
         )}
 
         {!hasResults && (
-          <Command.Empty
-            className={css({
-              padding: '16px',
-              textAlign: 'center',
-              fontSize: '0.9rem',
-              color: 'var(--color-pageTextSubdued)',
-            })}
-          >
+          <Command.Empty className="tw:command-palette-empty">
             <Trans>No results found</Trans>
           </Command.Empty>
         )}

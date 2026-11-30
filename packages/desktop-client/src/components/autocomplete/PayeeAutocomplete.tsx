@@ -29,7 +29,6 @@ import type {
   NearbyPayeeEntity,
   PayeeEntity,
 } from '@actual-app/core/types/models';
-import { css, cx } from '@emotion/css';
 import { Fzf } from 'fzf';
 
 import { useAccounts } from '#hooks/useAccounts';
@@ -710,18 +709,17 @@ type PayeeItemProps = {
 function PayeeItem({
   item,
   className,
+  style,
   highlighted,
   embedded,
   ...props
 }: PayeeItemProps) {
   const { isNarrowWidth } = useResponsive();
-  const narrowStyle = isNarrowWidth
-    ? {
-        ...styles.mobileMenuItem,
-        borderRadius: 0,
-        borderTop: `1px solid ${theme.pillBorder}`,
-      }
-    : {};
+  const rowSizeClass = isNarrowWidth
+    ? 'tw:autocomplete-row-mobile'
+    : embedded
+      ? 'tw:rounded-[4px]'
+      : 'tw:rounded-none';
   const iconSize = isNarrowWidth ? 14 : 8;
   let paddingLeftOverFromIcon = 20;
   let itemIcon = undefined;
@@ -760,24 +758,8 @@ function PayeeItem({
       // * https://github.com/WebKit/WebKit/blob/447d90b0c52b2951a69df78f06bb5e6b10262f4b/LayoutTests/fast/events/touch/ios/content-observation/400ms-hover-intent.html
       // * https://github.com/WebKit/WebKit/blob/58956cf59ba01267644b5e8fe766efa7aa6f0c5c/Source/WebCore/page/ios/ContentChangeObserver.cpp
       // * https://github.com/WebKit/WebKit/blob/58956cf59ba01267644b5e8fe766efa7aa6f0c5c/Source/WebKit/WebProcess/WebPage/ios/WebPageIOS.mm#L783
-      className={cx(
-        className,
-        css({
-          backgroundColor: highlighted
-            ? theme.menuAutoCompleteBackgroundHover
-            : 'transparent',
-          color: highlighted
-            ? theme.menuAutoCompleteItemTextHover
-            : theme.menuAutoCompleteItemText,
-          borderRadius: embedded ? 4 : 0,
-          padding: 4,
-          paddingLeft: paddingLeftOverFromIcon,
-          border: 'none',
-          font: 'inherit',
-          textAlign: 'left',
-          ...narrowStyle,
-        }),
-      )}
+      className={`tw:autocomplete-row tw:autocomplete-option tw:text-left ${rowSizeClass} ${className ?? ''}`}
+      style={{ paddingLeft: paddingLeftOverFromIcon, ...style }}
       data-testid={`${item.name}-payee-item`}
       data-highlighted={highlighted || undefined}
       {...props}
@@ -809,13 +791,11 @@ function NearbyPayeeItem({
   ...props
 }: NearbyPayeeItemProps) {
   const { isNarrowWidth } = useResponsive();
-  const narrowStyle = isNarrowWidth
-    ? {
-        ...styles.mobileMenuItem,
-        borderRadius: 0,
-        borderTop: `1px solid ${theme.pillBorder}`,
-      }
-    : {};
+  const rowSizeClass = isNarrowWidth
+    ? 'tw:autocomplete-row-mobile'
+    : embedded
+      ? 'tw:rounded-[4px]'
+      : 'tw:rounded-none';
   const iconSize = isNarrowWidth ? 14 : 8;
   let paddingLeftOverFromIcon = 20;
   let itemIcon = undefined;
@@ -843,41 +823,14 @@ function NearbyPayeeItem({
 
   return (
     <div
-      className={cx(
-        className,
-        css({
-          backgroundColor: highlighted
-            ? theme.menuAutoCompleteBackgroundHover
-            : 'transparent',
-          color: highlighted
-            ? theme.menuAutoCompleteItemTextHover
-            : theme.menuAutoCompleteItemText,
-          borderRadius: embedded ? 4 : 0,
-          padding: 4,
-          paddingLeft: paddingLeftOverFromIcon,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          ...narrowStyle,
-        }),
-      )}
+      className={`tw:autocomplete-row tw:flex tw:items-center tw:justify-between ${rowSizeClass} ${className ?? ''}`}
+      style={{ paddingLeft: paddingLeftOverFromIcon }}
       data-testid={`${item.name}-payee-item`}
       data-highlighted={highlighted || undefined}
     >
       <button
         type="button"
-        className={css({
-          display: 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          background: 'none',
-          border: 'none',
-          font: 'inherit',
-          color: 'inherit',
-          textAlign: 'left',
-          padding: 0,
-          cursor: 'pointer',
-        })}
+        className="tw:flex tw:flex-1 tw:cursor-pointer tw:flex-col tw:border-none tw:bg-none tw:p-0 tw:text-left tw:text-inherit tw:[font:inherit]"
         {...props}
       >
         <TextOneLine>

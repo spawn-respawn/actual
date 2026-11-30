@@ -1,5 +1,4 @@
-import { keyframes } from '@emotion/css';
-
+import './animations.css';
 import { theme } from './theme';
 import { tokens } from './tokens';
 
@@ -101,10 +100,7 @@ export const styles: CSSProperties = {
     // lineHeight: 22.4 // TODO: This seems like trouble, but what's the right value?
   },
   delayedFadeIn: {
-    animationName: keyframes({
-      '0%': { opacity: 0 },
-      '100%': { opacity: 1 },
-    }),
+    animationName: 'actual-delayed-fade',
     animationDuration: '1s',
     animationFillMode: 'both',
     animationDelay: '0.5s',

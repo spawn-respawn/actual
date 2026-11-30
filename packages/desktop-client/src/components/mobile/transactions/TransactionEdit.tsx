@@ -64,7 +64,6 @@ import type {
   PayeeEntity,
   TransactionEntity,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import {
   format as formatDate,
   isValid as isValidDate,
@@ -1649,14 +1648,6 @@ function NoteTagAutocomplete({
     }
   }
 
-  const hideScrollbar = css({
-    'scrollbar-width': 'none',
-    '-ms-overflow-style': 'none',
-    '&::-webkit-scrollbar': {
-      display: 'none',
-    },
-  });
-
   return (
     <View
       style={{
@@ -1668,7 +1659,7 @@ function NoteTagAutocomplete({
         transitionProperty: 'height',
         transitionDuration: '100ms',
       }}
-      className={hideScrollbar}
+      className="tw:scrollbar-none tw:[-ms-overflow-style:none]"
     >
       <View
         style={{

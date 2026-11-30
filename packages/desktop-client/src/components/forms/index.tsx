@@ -1,11 +1,11 @@
 import React from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 
+import { styleClass as css } from '@actual-app/components/runtime-styles';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 type SectionLabelProps = {
   title?: string;
@@ -95,64 +95,7 @@ export const Checkbox = (props: CheckboxProps) => {
     <input
       type="checkbox"
       {...props}
-      className={css([
-        {
-          position: 'relative',
-          margin: 0,
-          flexShrink: 0,
-          marginRight: 6,
-          width: 15,
-          height: 15,
-          appearance: 'none',
-          outline: 0,
-          border: '1px solid ' + theme.formInputBorder,
-          borderRadius: 4,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: theme.checkboxText,
-          backgroundColor: theme.tableBackground,
-          ':checked': {
-            border: '1px solid ' + theme.checkboxBorderSelected,
-            backgroundColor: theme.checkboxBackgroundSelected,
-            '::after': {
-              display: 'block',
-              background:
-                theme.checkboxBackgroundSelected +
-                ' url(\'data:image/svg+xml; utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="white" d="M0 11l2-2 5 5L18 3l2 2L7 18z"/></svg>\') 9px 9px',
-              width: 9,
-              height: 9,
-
-              content: '" "',
-            },
-          },
-          ':disabled': {
-            border: '1px solid ' + theme.buttonNormalDisabledBorder,
-            backgroundColor: theme.buttonNormalDisabledBorder,
-          },
-          ':checked:disabled': {
-            border: '1px solid ' + theme.buttonNormalDisabledBorder,
-            backgroundColor: theme.buttonNormalDisabledBorder,
-            '::after': {
-              backgroundColor: theme.buttonNormalDisabledBorder,
-            },
-          },
-          '&:focus-visible': {
-            '::before': {
-              position: 'absolute',
-              top: -5,
-              bottom: -5,
-              left: -5,
-              right: -5,
-              border: '2px solid ' + theme.checkboxBorderSelected,
-              borderRadius: 6,
-
-              content: '" "',
-            },
-          },
-        },
-        props.style,
-      ])}
+      className={`tw:form-checkbox ${css(props.style)}`}
     />
   );
 };

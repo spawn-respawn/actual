@@ -15,7 +15,6 @@ import type {
   MonteCarloReturnModel,
   MonteCarloWithdrawalStrategy,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import { v4 as uuidv4 } from 'uuid';
 
 import { LabeledCheckbox } from '#components/forms/LabeledCheckbox';
@@ -83,14 +82,7 @@ export function MonteCarloConfiguration({
     renderDropIndicator: target => (
       <DropIndicator
         target={target}
-        className={css({
-          '&[data-drop-target]': {
-            height: 4,
-            backgroundColor: theme.tableBorderSeparator,
-            opacity: 1,
-            borderRadius: 4,
-          },
-        })}
+        className="tw:data-drop-target:h-[4px] tw:data-drop-target:rounded-[4px] tw:data-drop-target:bg-table-border-separator tw:data-drop-target:opacity-100"
       />
     ),
     onReorder: event => {

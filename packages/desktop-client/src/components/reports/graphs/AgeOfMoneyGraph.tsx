@@ -3,7 +3,6 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 import {
   Area,
   AreaChart,
@@ -35,17 +34,7 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
 
   if (active && payload && payload.length) {
     return (
-      <div
-        className={css({
-          zIndex: 1000,
-          pointerEvents: 'none',
-          borderRadius: 2,
-          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-          backgroundColor: theme.menuBackground,
-          color: theme.menuItemText,
-          padding: 10,
-        })}
-      >
+      <div className="tw:report-tooltip tw:pointer-events-none tw:z-[1000]">
         <div style={{ marginBottom: 5 }}>
           <strong>{payload[0].payload.date}</strong>
         </div>

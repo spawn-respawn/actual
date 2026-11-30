@@ -15,7 +15,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { MonteCarloAllocationPreset } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 
 import { LabeledCheckbox } from '#components/forms/LabeledCheckbox';
 import { MonteCarloHelpTooltip } from '#components/reports/reports/monte-carlo/MonteCarloHelpTooltip';
@@ -99,11 +98,7 @@ export function MonteCarloPotConfiguration({
   return (
     <GridListItem
       textValue={pot.name || t('Pot {{number}}', { number: potNumber })}
-      className={css({
-        '&[data-dragging]': {
-          opacity: 0.5,
-        },
-      })}
+      className="tw:data-dragging:opacity-50"
       {...props}
     >
       <Row

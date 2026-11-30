@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
@@ -8,6 +10,25 @@ const reactCompilerInclude =
   /[\\/]packages[\\/][^\\/]+[\\/]src[\\/].*\.[jt]sx?(?:$|\?)/;
 
 export default defineConfig({
+  resolve: {
+    // Testing Library is hoisted and loads React DOM outside Vite.
+    // Resolve the test components against the same React installation.
+    alias: Object.fromEntries(
+      [
+        'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react/compiler-runtime',
+      ]
+        .map(id => [
+          id,
+          createRequire(new URL('../../package.json', import.meta.url)).resolve(
+            id,
+          ),
+        ])
+        .reverse(),
+    ),
+  },
   test: {
     environment: 'jsdom',
     globals: true,

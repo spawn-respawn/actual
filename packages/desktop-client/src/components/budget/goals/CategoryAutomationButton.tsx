@@ -3,14 +3,12 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { SvgChartPie } from '@actual-app/components/icons/v1';
-import type { CSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import type { CategoryEntity } from '@actual-app/core/types/models';
 import type { Template } from '@actual-app/core/types/models/templates';
-import { css, cx } from '@emotion/css';
 
 import {
   cleanupDefToEditor,
@@ -68,7 +66,6 @@ type CategoryAutomationButtonProps = {
   width?: number;
   height?: number;
   defaultColor?: string;
-  style?: CSSProperties;
   showPlaceholder?: boolean;
 };
 export function CategoryAutomationButton({
@@ -76,7 +73,6 @@ export function CategoryAutomationButton({
   width = 12,
   height = 12,
   defaultColor = theme.buttonNormalText,
-  style,
   showPlaceholder = false,
 }: CategoryAutomationButtonProps) {
   const { t } = useTranslation();
@@ -123,17 +119,16 @@ export function CategoryAutomationButton({
     <Button
       variant="bare"
       aria-label={t('Change category automations')}
-      className={cx(
-        !hasAutomations && !showPlaceholder ? 'hover-visible' : '',
-        css({
-          color: defaultColor,
-          opacity: hasAutomations || !showPlaceholder ? 1 : 0.3,
-          '&:hover': {
-            opacity: 1,
-          },
-          ...style,
-        }),
-      )}
+      className={
+        hasAutomations
+          ? undefined
+          : showPlaceholder
+            ? 'tw:opacity-30 tw:[&:hover]:opacity-100'
+            : 'hover-visible'
+      }
+      style={({ isHovered }) => ({
+        color: isHovered ? theme.buttonBareTextHover : defaultColor,
+      })}
       onPress={() => {
         dispatch(
           pushModal({

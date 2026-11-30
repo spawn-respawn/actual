@@ -1,7 +1,5 @@
 import type { HTMLProps } from 'react';
 
-import { css } from '@emotion/css';
-
 import type { CSSProperties } from './styles';
 
 type ParagraphProps = Omit<HTMLProps<HTMLDivElement>, 'style'> & {
@@ -18,13 +16,11 @@ export function Paragraph({
   return (
     <div
       {...props}
-      className={css([
-        !isLast && { marginBottom: 15 },
-        style,
-        {
-          lineHeight: '1.5em',
-        },
-      ])}
+      style={{
+        ...(!isLast && { marginBottom: 15 }),
+        ...style,
+        lineHeight: '1.5em',
+      }}
     >
       {children}
     </div>

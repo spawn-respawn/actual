@@ -1,7 +1,6 @@
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { theme } from '@actual-app/components/theme';
 import { isElectron } from '@actual-app/core/shared/environment';
 
 import { Link } from '#components/common/Link';
@@ -58,14 +57,7 @@ export function DesktopLinkedNotes({
       <Link
         variant="text"
         onClick={handleClick}
-        style={{
-          color: theme.pageTextLink,
-          textDecoration: 'underline',
-          cursor: 'pointer',
-          '&:hover': {
-            color: theme.pageTextLinkLight,
-          },
-        }}
+        className="tw:text-page-link tw:[&:hover]:text-page-link-hover"
       >
         {displayText}
       </Link>

@@ -2,12 +2,10 @@ import type { DragItem } from 'react-aria';
 import { DropIndicator, GridList, useDragAndDrop } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
-import { theme } from '@actual-app/components/theme';
 import type {
   CategoryEntity,
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 
 import { useMoveCategoryGroupMutation } from '#budget';
 
@@ -56,14 +54,7 @@ export function ExpenseGroupList({
       return (
         <DropIndicator
           target={target}
-          className={css({
-            '&[data-drop-target]': {
-              height: 4,
-              backgroundColor: theme.tableBorderSeparator,
-              opacity: 1,
-              borderRadius: 4,
-            },
-          })}
+          className="tw:data-drop-target:h-[4px] tw:data-drop-target:rounded-[4px] tw:data-drop-target:bg-table-border-separator tw:data-drop-target:opacity-100"
         />
       );
     },

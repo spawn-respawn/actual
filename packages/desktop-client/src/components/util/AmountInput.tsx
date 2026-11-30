@@ -15,7 +15,6 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
-import { css, cx } from '@emotion/css';
 
 import { useFormat } from '#hooks/useFormat';
 import { useMergedRefs } from '#hooks/useMergedRefs';
@@ -203,20 +202,16 @@ export function AmountInput({
         inputMode="decimal"
         value={value}
         disabled={disabled}
-        style={{ ...inputStyle, ...styles.tnum }}
-        className={cx(
-          css({
-            width: '100%',
-            flex: 1,
-            '&, &[data-focused], &[data-hovered]': {
-              border: 0,
-              backgroundColor: 'transparent',
-              boxShadow: 'none',
-              color: 'inherit',
-            },
-          }),
-          inputClassName,
-        )}
+        style={{
+          flex: 1,
+          border: 0,
+          backgroundColor: 'transparent',
+          boxShadow: 'none',
+          color: 'inherit',
+          ...inputStyle,
+          ...styles.tnum,
+        }}
+        className={`tw:w-full ${inputClassName ?? ''}`}
         onFocus={e => {
           setIsFocused(true);
           setValue(format.forEdit(Math.abs(initialValue ?? 0)));

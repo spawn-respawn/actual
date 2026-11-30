@@ -8,7 +8,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { useTrackingSheetValue } from '#components/budget/tracking/TrackingBudgetComponents';
 import { makeAmountFullStyle } from '#components/budget/util';
@@ -71,14 +70,7 @@ export function Saved({ projected, style }: SavedProps) {
         }}
       >
         <View
-          className={css({
-            fontSize: 25,
-            color: projected
-              ? theme.templateNumberUnderFunded
-              : isNegative
-                ? theme.budgetNumberNegative
-                : theme.templateNumberFunded,
-          })}
+          className={`tw:text-[25px] ${projected ? 'tw:text-budget-goal-underfunded' : isNegative ? 'tw:text-budget-amount-negative' : 'tw:text-budget-goal-funded'}`}
         >
           <PrivacyFilter>
             <FinancialText>{format(saved, 'financial')}</FinancialText>

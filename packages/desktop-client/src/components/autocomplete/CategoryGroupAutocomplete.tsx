@@ -9,12 +9,10 @@ import type {
 import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { styles } from '@actual-app/components/styles';
 import { TextOneLine } from '@actual-app/components/text-one-line';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { CategoryGroupEntity } from '@actual-app/core/types/models';
-import { css, cx } from '@emotion/css';
 
 import { useCategories } from '#hooks/useCategories';
 
@@ -168,35 +166,17 @@ function CategoryGroupItem({
 }: CategoryGroupItemProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const narrowStyle = isNarrowWidth
-    ? {
-        ...styles.mobileMenuItem,
-        borderRadius: 0,
-        borderTop: `1px solid ${theme.pillBorder}`,
-      }
-    : {};
+  const rowSizeClass = isNarrowWidth
+    ? 'tw:autocomplete-row-mobile'
+    : embedded
+      ? 'tw:rounded-[4px]'
+      : 'tw:rounded-none';
 
   return (
     <button
       type="button"
       style={style}
-      className={cx(
-        className,
-        css({
-          backgroundColor: highlighted
-            ? theme.menuAutoCompleteBackgroundHover
-            : 'transparent',
-          color: highlighted
-            ? theme.menuAutoCompleteItemTextHover
-            : theme.menuAutoCompleteItemText,
-          padding: 4,
-          paddingLeft: 20,
-          borderRadius: embedded ? 4 : 0,
-          border: 'none',
-          font: 'inherit',
-          ...narrowStyle,
-        }),
-      )}
+      className={`tw:autocomplete-row tw:autocomplete-option tw:pl-[20px] ${rowSizeClass} ${className ?? ''}`}
       data-testid={`${item.name}-category-group-item`}
       data-highlighted={highlighted || undefined}
       {...props}

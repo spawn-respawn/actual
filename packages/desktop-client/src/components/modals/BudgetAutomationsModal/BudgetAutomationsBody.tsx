@@ -13,7 +13,6 @@ import type {
   ScheduleEntity,
 } from '@actual-app/core/types/models';
 import type { CleanupTemplate } from '@actual-app/core/types/models/cleanup-templates';
-import { css } from '@emotion/css';
 
 import type { AutomationEntry } from '#components/budget/goals/automationExamples';
 import { isCleanupConfigured } from '#components/budget/goals/cleanupModel';
@@ -32,22 +31,6 @@ import { EmptyState } from './EmptyState';
 import { useBudgetAutomationsEditor } from './useBudgetAutomationsEditor';
 
 const RULE_LIST_WIDTH = 310;
-
-const ALWAYS_SCROLL_CLASS = css({
-  scrollbarGutter: 'stable',
-  '&::-webkit-scrollbar': {
-    width: 11,
-    backgroundColor: 'transparent',
-  },
-  '&::-webkit-scrollbar-thumb': {
-    width: 7,
-    minHeight: 24,
-    borderRadius: 30,
-    backgroundClip: 'padding-box',
-    border: '2px solid rgba(0, 0, 0, 0)',
-    backgroundColor: theme.tableBorder,
-  },
-});
 
 function SidebarSectionHeader({
   children,
@@ -274,7 +257,7 @@ export function BudgetAutomationsBody({
         }}
       >
         <View
-          className={ALWAYS_SCROLL_CLASS}
+          className="tw:automation-scrollbar"
           style={{
             width: RULE_LIST_WIDTH,
             borderRight: `1px solid ${theme.tableBorder}`,

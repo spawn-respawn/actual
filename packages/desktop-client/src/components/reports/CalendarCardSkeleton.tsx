@@ -2,32 +2,12 @@ import React from 'react';
 
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css, keyframes } from '@emotion/css';
 
 import { useReducedMotion } from '#hooks/useReducedMotion';
 
-const pulse = keyframes({
-  '0%, 100%': { opacity: 0.4 },
-  '50%': { opacity: 1 },
-});
-
-const cellBase = {
-  borderRadius: 4,
-  backgroundColor: theme.calendarCellBackground,
-};
-
-const staticCell = css({ ...cellBase, opacity: 0.7 });
-const pulsingCell = css({
-  ...cellBase,
-  animationName: pulse,
-  animationDuration: '1.6s',
-  animationTimingFunction: 'ease-in-out',
-  animationIterationCount: 'infinite',
-});
-
 export function CalendarCardSkeleton() {
   const reducedMotion = useReducedMotion();
-  const cell = reducedMotion ? staticCell : pulsingCell;
+  const cell = `tw:rounded-[4px] tw:bg-calendar-cell ${reducedMotion ? 'tw:opacity-70' : 'tw:animate-report-calendar-pulse'}`;
   return (
     <View style={{ flex: 1, gap: 4 }} aria-hidden="true">
       <View

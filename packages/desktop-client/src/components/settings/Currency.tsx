@@ -3,10 +3,8 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { Select } from '@actual-app/components/select';
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { currencies, getCurrency } from '@actual-app/core/shared/currencies';
-import { css } from '@emotion/css';
 
 import { Checkbox } from '#components/forms';
 import { useSyncedPref } from '#hooks/useSyncedPref';
@@ -88,12 +86,6 @@ export function CurrencySettings() {
   const [, setNumberFormatPref] = useSyncedPref('numberFormat');
   const [, setHideFractionPref] = useSyncedPref('hideFraction');
 
-  const selectButtonClassName = css({
-    '&[data-hovered]': {
-      backgroundColor: theme.buttonNormalBackgroundHover,
-    },
-  });
-
   const currencyOptions: [string, string][] = currencies.map(currency => {
     const translatedName =
       currencyTranslations.get(currency.code) ?? currency.name;
@@ -151,7 +143,6 @@ export function CurrencySettings() {
                 value={selectedCurrencyCode}
                 onChange={handleCurrencyChange}
                 options={currencyOptions}
-                className={selectButtonClassName}
                 style={{ width: '100%' }}
               />
             </Column>
@@ -166,7 +157,6 @@ export function CurrencySettings() {
                 value={symbolPosition || 'before'}
                 onChange={value => setSymbolPositionPref(value)}
                 options={symbolPositionOptions.map(f => [f.value, f.label])}
-                className={selectButtonClassName}
                 style={{ width: '100%' }}
                 disabled={selectedCurrencyCode === ''}
               />

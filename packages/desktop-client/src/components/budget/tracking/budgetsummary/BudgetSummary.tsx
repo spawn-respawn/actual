@@ -14,7 +14,6 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { css } from '@emotion/css';
 
 import { useTrackingBudget } from '#components/budget/tracking/TrackingBudgetContext';
 import { NotesButton } from '#components/NotesButton';
@@ -118,15 +117,7 @@ export function BudgetSummary({ month }: BudgetSummaryProps) {
             </Button>
           </View>
 
-          <div
-            className={css({
-              textAlign: 'center',
-              marginTop: 3,
-              fontSize: 18,
-              fontWeight: 500,
-              textDecorationSkip: 'ink',
-            })}
-          >
+          <div className="tw:mt-[3px] tw:text-center tw:text-[18px] tw:font-medium tw:[text-decoration-skip:ink]">
             {monthUtils.format(month, 'MMMM', locale)}
           </div>
 

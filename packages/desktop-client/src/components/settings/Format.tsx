@@ -4,12 +4,10 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { Select } from '@actual-app/components/select';
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import { numberFormats } from '@actual-app/core/shared/util';
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
-import { css } from '@emotion/css';
 
 import { Checkbox } from '#components/forms';
 import { useSidebar } from '#components/sidebar/SidebarProvider';
@@ -46,12 +44,6 @@ export function FormatSettings() {
 
   const daysOfWeek = useDaysOfWeek();
 
-  const selectButtonClassName = css({
-    '&[data-hovered]': {
-      backgroundColor: theme.buttonNormalBackgroundHover,
-    },
-  });
-
   return (
     <Setting
       primaryAction={
@@ -82,7 +74,6 @@ export function FormatSettings() {
                 f.value,
                 String(hideFraction) === 'true' ? f.labelNoFraction : f.label,
               ])}
-              className={selectButtonClassName}
             />
 
             <Text style={{ display: 'flex' }}>
@@ -104,7 +95,6 @@ export function FormatSettings() {
               value={dateFormat}
               onChange={format => setDateFormatPref(format)}
               options={dateFormats.map(f => [f.value, f.label])}
-              className={selectButtonClassName}
             />
           </Column>
 
@@ -113,7 +103,6 @@ export function FormatSettings() {
               value={firstDayOfWeekIdx}
               onChange={idx => setFirstDayOfWeekIdxPref(idx)}
               options={Object.entries(daysOfWeek)}
-              className={selectButtonClassName}
             />
           </Column>
         </View>

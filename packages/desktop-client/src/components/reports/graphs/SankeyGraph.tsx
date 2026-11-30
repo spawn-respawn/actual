@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 import { theme } from '@actual-app/components/theme';
-import { css, keyframes } from '@emotion/css';
 import { t } from 'i18next';
 import {
   Layer,
@@ -18,20 +17,9 @@ import { useFormat } from '#hooks/useFormat';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useReducedMotion } from '#hooks/useReducedMotion';
 
-const fadeIn = keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
-});
-
-// kept invisible until the card scrolls into view
-const hiddenClass = css({ opacity: 0 });
-
-// stagger the load fade-in left-to-right, keyed off horizontal position
-function fadeInClass(fraction: number) {
-  const delay = Math.max(0, Math.min(1, fraction)) * 0.3;
-  return css({
-    animation: `${fadeIn} 0.3s ease-out ${delay}s both`,
-  });
+// Stagger the load fade-in left-to-right, keyed off horizontal position.
+function getFadeInDelay(fraction: number) {
+  return `${Math.max(0, Math.min(1, fraction)) * 0.3}s`;
 }
 
 type SankeyGraphNode = SankeyData['nodes'][number] & {
@@ -96,8 +84,8 @@ function SankeyLink({
         reducedMotion || phase === 'done'
           ? undefined
           : phase === 'animating'
-            ? fadeInClass(fraction)
-            : hiddenClass
+            ? 'tw:animate-report-sankey-fade'
+            : 'tw:opacity-0'
       }
       d={`M${sourceX},${sourceY} C${sourceControlX},${sourceY} ${targetControlX},${targetY} ${targetX},${targetY}`}
       fill="none"
@@ -107,7 +95,13 @@ function SankeyLink({
       cursor="default"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      style={{ transition: 'stroke-opacity 0.2s ease' }}
+      style={{
+        transition: 'stroke-opacity 0.2s ease',
+        animationDelay:
+          !reducedMotion && phase === 'animating'
+            ? getFadeInDelay(fraction)
+            : undefined,
+      }}
     />
   );
 }
@@ -171,8 +165,13 @@ function SankeyNode({
         reducedMotion || phase === 'done'
           ? undefined
           : phase === 'animating'
-            ? fadeInClass(x / containerWidth)
-            : hiddenClass
+            ? 'tw:animate-report-sankey-fade'
+            : 'tw:opacity-0'
+      }
+      style={
+        !reducedMotion && phase === 'animating'
+          ? { animationDelay: getFadeInDelay(x / containerWidth) }
+          : undefined
       }
     >
       <Rectangle x={x} y={y} width={width} height={height} fill={fillColor} />
@@ -289,17 +288,7 @@ export function SankeyGraph({
                           )?.tooltipInfo
                         : undefined;
                     return (
-                      <div
-                        className={css({
-                          zIndex: 1000,
-                          pointerEvents: 'none',
-                          borderRadius: 2,
-                          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-                          backgroundColor: theme.menuBackground,
-                          color: theme.menuItemText,
-                          padding: 10,
-                        })}
-                      >
+                      <div className="tw:report-tooltip tw:pointer-events-none tw:z-[1000]">
                         <div style={{ lineHeight: 1.4 }}>
                           {name && (
                             <div style={{ marginBottom: 5 }}>{name}</div>

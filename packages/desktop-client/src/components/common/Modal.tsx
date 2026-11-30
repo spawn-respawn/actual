@@ -26,7 +26,6 @@ import { TextOneLine } from '@actual-app/components/text-one-line';
 import { theme } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 import { AutoTextSize } from 'auto-text-size';
 
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
@@ -115,7 +114,9 @@ export const Modal = ({
             {modalProps => (
               <Dialog
                 aria-label={t('Modal dialog')}
-                className={css(styles.lightScrollbar)}
+                className={
+                  styles.lightScrollbar ? 'tw:modal-scrollbar' : undefined
+                }
                 style={{
                   outline: 'none', // remove focus outline
                 }}

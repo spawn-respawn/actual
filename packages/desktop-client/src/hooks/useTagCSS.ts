@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 
+import { styleClass } from '@actual-app/components/runtime-styles';
 import { theme as themeStyle } from '@actual-app/components/theme';
 import type { Theme } from '@actual-app/core/types/prefs';
-import { css } from '@emotion/css';
 
 import { useTheme } from '#style';
 
@@ -24,30 +24,12 @@ export function useTagCSS(opts?: { ellipsis?: boolean }) {
         options.color ?? tagObj?.color,
       );
 
-      return css({
-        ...(opts?.ellipsis
-          ? {
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-              display: 'inline-block',
-              whiteSpace: 'nowrap',
-            }
-          : { display: 'inline-flex' }),
-        opacity: tagObj?.hidden ? 0.5 : undefined,
-        padding: options.compact ? '0px 7px' : '3px 7px',
-        borderRadius: 16,
-        userSelect: 'none',
+      const colors = styleClass({
         backgroundColor,
         color,
-        cursor: 'pointer',
-        '&[data-hovered]': {
-          backgroundColor: backgroundColorHovered,
-        },
-        '&[data-pressed]': {
-          backgroundColor: backgroundColorHovered,
-        },
+        '--tag-background-hover': backgroundColorHovered,
       });
+      return `tw:tag-pill tw:px-[7px]! ${options.compact ? 'tw:py-0!' : 'tw:py-[3px]!'} ${opts?.ellipsis ? 'tw:inline-block! tw:max-w-full tw:truncate' : 'tw:inline-flex!'} ${tagObj?.hidden ? 'tw:opacity-50' : ''} ${colors}`;
     },
     [theme, tags, opts],
   );

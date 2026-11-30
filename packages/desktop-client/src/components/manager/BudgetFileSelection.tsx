@@ -39,7 +39,6 @@ import type {
   SyncableLocalFile,
   SyncedLocalFile,
 } from '@actual-app/core/types/file';
-import { css } from '@emotion/css';
 
 import {
   closeAndDownloadBudget,
@@ -309,22 +308,7 @@ function BudgetFileListItem({
       onAction={() => _onSelect(file)}
       {...props}
     >
-      <View
-        className={css({
-          ...styles.shadow,
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          margin: '5px 10px',
-          padding: 15,
-          cursor: 'pointer',
-          borderRadius: 6,
-          backgroundColor: theme.buttonNormalBackground,
-          '&:hover': {
-            backgroundColor: theme.buttonNormalBackgroundHover,
-          },
-        })}
-      >
+      <View className="tw:mx-[10px]! tw:my-[5px]! tw:cursor-pointer tw:flex-row! tw:items-center! tw:justify-between tw:rounded-[6px] tw:bg-manager-file tw:p-[15px]! tw:[box-shadow:0_2px_4px_0_rgb(0_0_0/10%)] tw:[&:hover]:bg-manager-file-hover">
         <View
           title={getFileDescription(file, t) || ''}
           style={{ alignItems: 'flex-start', width: '100%' }}

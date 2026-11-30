@@ -1,0 +1,406 @@
+/* Leave Preflight off and prefix utilities so existing styles can coexist. */
+@layer theme, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import './command-palette.css';
+@import './checkbox.css';
+@import './date-picker.css';
+
+@layer utilities {
+  @tailwind utilities source(none);
+}
+
+@source '../';
+
+/* Use Actual's runtime theme variables, including custom themes. */
+@theme inline prefix(tw) {
+  /* Keep in sync with the shared small breakpoint in tokens.ts. */
+  --breakpoint-app-small: 512px;
+  --color-settings-panel: var(--color-pillBackground);
+  --color-manager-file: var(--color-buttonNormalBackground);
+  --color-manager-file-hover: var(--color-buttonNormalBackgroundHover);
+  --animate-welcome-entrance: welcome-entrance 500ms ease-out backwards;
+
+  @keyframes welcome-entrance {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  --color-autocomplete-highlight: var(--color-menuAutoCompleteBackgroundHover);
+  --color-autocomplete-surface: var(--color-menuAutoCompleteBackground);
+  --color-budget-amount-negative: var(--color-budgetNumberNegative);
+  --color-budget-amount-positive: var(--color-budgetNumberPositive);
+  --color-budget-amount-zero: var(--color-budgetNumberZero);
+  --color-budget-goal-funded: var(--color-templateNumberFunded);
+  --color-budget-goal-underfunded: var(--color-templateNumberUnderFunded);
+  --color-calendar-cell: var(--color-calendarCellBackground);
+  --color-report-skeleton: var(--color-pageText);
+  --animate-report-calendar-pulse: report-calendar-pulse 1.6s ease-in-out
+    infinite;
+  --animate-report-value-pulse: report-value-pulse 1.4s ease-in-out infinite;
+  --animate-report-sankey-fade: report-sankey-fade 0.3s ease-out both;
+
+  @keyframes report-calendar-pulse {
+    0%,
+    100% {
+      opacity: 0.4;
+    }
+
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes report-value-pulse {
+    0%,
+    100% {
+      opacity: 0.15;
+    }
+
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  @keyframes report-sankey-fade {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+  --color-to-budget-negative: var(--color-toBudgetNegative);
+  --color-to-budget-positive: var(--color-toBudgetPositive);
+  --color-to-budget-zero: var(--color-toBudgetZero);
+  --color-page-link: var(--color-pageTextLink);
+  --color-page-link-hover: var(--color-pageTextLinkLight);
+  --color-page-subdued: var(--color-pageTextSubdued);
+  --color-mobile-field-focus: var(--color-formInputBorderSelected);
+  --color-table-border: var(--color-tableBorder);
+  --color-table-border-separator: var(--color-tableBorderSeparator);
+  --color-table-surface: var(--color-tableBackground);
+  --color-table-row-hover: var(--color-tableRowBackgroundHover);
+}
+
+@utility autocomplete-row {
+  padding: 4px;
+  background-color: transparent;
+  color: var(--color-menuAutoCompleteItemText);
+
+  &[data-highlighted] {
+    background-color: var(--color-menuAutoCompleteBackgroundHover);
+    color: var(--color-menuAutoCompleteItemTextHover);
+  }
+}
+
+@utility autocomplete-option {
+  border: none;
+  font: inherit;
+}
+
+@utility autocomplete-row-mobile {
+  /* Mobile values override the base row and button styles. */
+  &:is(button, div) {
+    border-radius: 0;
+    border-top: 1px solid var(--color-pillBorder);
+    font-size: 17px;
+    font-weight: 400;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    height: 40px;
+    min-height: 40px;
+  }
+}
+
+@utility autocomplete-tag-option {
+  all: unset;
+  cursor: pointer;
+  padding: 4px 6px 1px;
+}
+
+@utility sidebar-surface {
+  flex: 1;
+  height: 100%;
+  color: var(--color-sidebarItemText);
+  background-color: var(--color-sidebarBackground);
+
+  & .float {
+    opacity: 0;
+    transition:
+      opacity 0.25s,
+      width 0.25s;
+  }
+
+  &:hover .float {
+    opacity: 1;
+  }
+}
+
+@utility sidebar-floating {
+  & .float {
+    opacity: 1;
+  }
+}
+
+@utility sidebar-toggle-collapsed {
+  &:not(:hover) .float {
+    width: 0;
+  }
+}
+
+@utility sidebar-toggle-hover {
+  &:hover .float {
+    width: auto;
+  }
+}
+
+@utility dark-scrollbar {
+  & ::-webkit-scrollbar {
+    width: 11px;
+    background-color: transparent;
+  }
+
+  & ::-webkit-scrollbar-thumb:vertical {
+    width: 7px;
+    border-radius: 30px;
+    background-clip: padding-box;
+    background-color: rgb(200 200 200 / 50%);
+    border: 2px solid transparent;
+  }
+}
+
+@utility operator-selected {
+  background-color: var(--color-buttonNormalSelectedBackground) !important;
+  color: var(--color-buttonNormalSelectedText) !important;
+}
+
+@utility tag-pill {
+  border-radius: 16px !important;
+  user-select: none;
+  cursor: pointer;
+
+  &[data-hovered],
+  &[data-pressed] {
+    background-color: var(--tag-background-hover) !important;
+  }
+}
+
+@utility privacy-overlay {
+  & > :first-child {
+    opacity: 0;
+  }
+
+  & > :nth-child(2) {
+    display: flex;
+  }
+
+  &:hover > :first-child {
+    opacity: 1;
+  }
+
+  &:hover > :nth-child(2) {
+    display: none;
+  }
+}
+
+@utility report-tooltip {
+  border-radius: 2px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 20%);
+  background-color: var(--color-menuBackground);
+  color: var(--color-menuItemText);
+  padding: 10px;
+}
+
+@utility number-input-no-spinner {
+  -moz-appearance: textfield;
+
+  &::-webkit-outer-spin-button,
+  &::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+@utility markdown-content {
+  overflow-wrap: break-word;
+
+  & p {
+    margin: 0;
+
+    &:not(:first-child) {
+      margin-top: 0.25rem;
+    }
+  }
+
+  & ul,
+  & ol {
+    list-style-position: inside;
+    margin: 0;
+    padding-left: 0;
+  }
+
+  & > * ul,
+  & > * ol {
+    margin-left: 1.5rem;
+  }
+
+  & li > p {
+    display: contents;
+  }
+
+  & blockquote {
+    padding-left: 0.75rem;
+    border-left: 3px solid var(--color-markdownDark);
+    margin: 0;
+  }
+
+  & hr {
+    border: 0;
+    border-bottom: 1px solid var(--color-markdownNormal);
+  }
+
+  & code {
+    background-color: var(--color-markdownLight);
+    padding: 0.1rem 0.5rem;
+    border-radius: 0.25rem;
+  }
+
+  & pre {
+    padding: 0.5rem;
+    background-color: var(--color-markdownLight);
+    text-align: left;
+    border-radius: 0.5rem;
+    margin: 0;
+
+    &:not(:first-child) {
+      margin-top: 0.25rem;
+    }
+
+    & code {
+      background: inherit;
+      padding: 0;
+      border-radius: 0;
+    }
+  }
+
+  & table,
+  & th,
+  & td {
+    border: 1px solid var(--color-markdownNormal);
+  }
+
+  & table {
+    border-collapse: collapse;
+    word-break: break-word;
+  }
+
+  & td {
+    padding: 0.25rem 0.75rem;
+  }
+
+  & h3 {
+    font-size: 15px;
+    font-weight: 500;
+  }
+}
+
+@utility pull-to-refresh {
+  & .ptr__pull-down {
+    text-align: center;
+  }
+
+  & .ptr__children {
+    /* Override the library's unlayered overflow rule. */
+    overflow: hidden auto !important;
+  }
+}
+
+@utility pull-to-refresh-flex {
+  & .ptr__children {
+    display: flex;
+  }
+}
+
+@utility automation-config-panel {
+  & > :first-child {
+    margin-top: 0 !important;
+  }
+
+  & span > label {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: var(--color-pageTextLight) !important;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* Match shared Select borders to the text inputs. */
+  & button[type='button']:not([aria-pressed]) {
+    border-color: var(--color-formInputBorder) !important;
+  }
+}
+
+@utility automation-touch-fields {
+  /* Match the current mobile editor cutoff and shared mobile minimum height. */
+  @media (max-width: 511px) {
+    & input:not([type='checkbox'], [type='radio']),
+    & button[type='button']:not([aria-pressed]) {
+      min-height: 40px !important;
+      box-sizing: border-box;
+    }
+
+    & input:is([type='date'], [type='month']) {
+      width: 100% !important;
+    }
+  }
+}
+
+@utility sidebar-account-active {
+  & .dot {
+    background-color: var(--color-sidebarItemAccentSelected) !important;
+    transform: translateX(-4.5px);
+  }
+}
+
+@utility modal-scrollbar {
+  & ::-webkit-scrollbar {
+    width: 11px;
+    background-color: rgb(200 200 200 / 20%);
+  }
+
+  & ::-webkit-scrollbar-thumb {
+    width: 7px;
+    border-radius: 30px;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+
+  & ::-webkit-scrollbar-thumb:vertical {
+    background-color: #d0d0d0;
+  }
+}
+
+@utility automation-scrollbar {
+  scrollbar-gutter: stable;
+
+  &::-webkit-scrollbar {
+    width: 11px;
+    background-color: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    width: 7px;
+    min-height: 24px;
+    border-radius: 30px;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    background-color: var(--color-tableBorder);
+  }
+}

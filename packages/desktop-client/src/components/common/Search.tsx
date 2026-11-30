@@ -8,7 +8,6 @@ import { baseInputStyle, Input } from '@actual-app/components/input';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 type SearchProps = {
   ref?: Ref<HTMLInputElement>;
@@ -76,27 +75,14 @@ export function Search({
         placeholder={placeholder}
         onEscape={() => onChange('')}
         onChangeValue={onChange}
-        className={css({
-          width: '100%',
-          '::placeholder': {
-            color: theme.formInputTextPlaceholder,
-            transition: 'color .25s',
-          },
-          '&[data-focused]': isInModal
-            ? {}
-            : {
-                '::placeholder': {
-                  color: theme.formInputTextPlaceholderSelected,
-                },
-              },
+        className={`tw:w-full tw:placeholder:[transition:color_.25s] ${isInModal ? '' : 'tw:data-focused:placeholder:text-[var(--color-formInputTextPlaceholderSelected)]!'}`}
+        style={{
           flex: 1,
-          '&, &[data-focused], &[data-hovered]': {
-            border: 0,
-            backgroundColor: 'transparent',
-            boxShadow: 'none',
-            color: 'inherit',
-          },
-        })}
+          border: 0,
+          backgroundColor: 'transparent',
+          boxShadow: 'none',
+          color: 'inherit',
+        }}
         onFocus={() => {
           setFocused(true);
         }}

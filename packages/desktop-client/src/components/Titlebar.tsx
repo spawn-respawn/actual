@@ -22,7 +22,6 @@ import { View } from '@actual-app/components/view';
 import { listen } from '@actual-app/core/platform/client/connection';
 import { isDevelopmentEnvironment } from '@actual-app/core/shared/environment';
 import * as Platform from '@actual-app/core/shared/platform';
-import { css } from '@emotion/css';
 
 import { sync } from '#app/appSlice';
 import { SharedArrayBufferWarning } from '#components/SharedArrayBufferWarning';
@@ -245,21 +244,13 @@ function ServerSyncButton({ style, isMobile = false }: ServerSyncButtonProps) {
       <Button
         variant="bare"
         aria-label={t('Server Sync')}
-        className={css({
-          ...(isMobile
-            ? {
-                ...style,
-                WebkitAppRegion: 'none',
-                ...mobileIconStyle,
-              }
-            : {
-                ...style,
-                WebkitAppRegion: 'none',
-                color: desktopColor,
-              }),
-          '&[data-hovered]': hoveredStyle,
-          '&[data-pressed]': activeStyle,
+        style={({ isHovered, isPressed }) => ({
+          ...style,
+          ...(isMobile ? mobileIconStyle : { color: desktopColor }),
+          ...(isHovered && hoveredStyle),
+          ...(isPressed && activeStyle),
         })}
+        className="tw:[-webkit-app-region:none]!"
         onPress={onSync}
         isDisabled={syncState === 'offline'}
         aria-disabled={syncState === 'offline'}

@@ -8,30 +8,15 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { MarkdownWidget } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import rehypeExternalLinks from 'rehype-external-links';
 import remarkGfm from 'remark-gfm';
 
 import { NON_DRAGGABLE_AREA_CLASS_NAME } from '#components/reports/constants';
 import { ReportCard } from '#components/reports/ReportCard';
 import { useContextMenu } from '#hooks/useContextMenu';
-import {
-  markdownBaseStyles,
-  remarkBreaks,
-  sequentialNewlinesPlugin,
-} from '#util/markdown';
+import { remarkBreaks, sequentialNewlinesPlugin } from '#util/markdown';
 
 const remarkPlugins = [sequentialNewlinesPlugin, remarkGfm, remarkBreaks];
-
-const markdownStyles = css(markdownBaseStyles, {
-  paddingRight: 20,
-  '& table': {
-    display: 'inline-table',
-    ':not(:last-child)': {
-      marginBottom: '0.75rem',
-    },
-  },
-});
 
 type MarkdownCardProps = {
   widgetId: string;
@@ -137,7 +122,7 @@ export function MarkdownCard({
             }}
           />
         ) : (
-          <Text className={markdownStyles}>
+          <Text className="tw:markdown-content tw:pr-[20px] tw:[&_table]:inline-table tw:[&_table:not(:last-child)]:mb-[0.75rem]">
             <ReactMarkdown
               remarkPlugins={remarkPlugins}
               rehypePlugins={[

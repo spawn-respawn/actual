@@ -6,7 +6,6 @@ import { AlignedText } from '@actual-app/components/aligned-text';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 import { getDay, parse } from 'date-fns';
 import {
   Area,
@@ -53,18 +52,8 @@ function TrendTooltip({ active, payload, style }: TrendTooltipProps) {
   if (active && payload && payload.length) {
     return (
       <div
-        className={css([
-          {
-            zIndex: 1000,
-            pointerEvents: 'none',
-            borderRadius: 2,
-            boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-            backgroundColor: theme.menuBackground,
-            color: theme.menuItemText,
-            padding: 10,
-          },
-          style,
-        ])}
+        className="tw:report-tooltip tw:pointer-events-none tw:z-[1000]"
+        style={style}
       >
         <div>
           <div style={{ marginBottom: 10 }}>
@@ -131,22 +120,7 @@ function StackedTooltip({
     const showPercentage = !(hasPositive && hasNegative);
 
     return (
-      <div
-        className={css([
-          {
-            zIndex: 1000,
-            pointerEvents: 'auto',
-            borderRadius: 2,
-            boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-            backgroundColor: theme.menuBackground,
-            color: theme.menuItemText,
-            padding: 10,
-            fontSize: 12,
-            maxHeight: '80vh',
-            overflowY: 'auto',
-          },
-        ])}
-      >
+      <div className="tw:report-tooltip tw:pointer-events-auto tw:z-[1000] tw:max-h-[80vh] tw:overflow-y-auto tw:text-[12px]">
         <div style={{ marginBottom: 10, fontWeight: 'bold' }}>
           {payload[0].payload.date}
         </div>

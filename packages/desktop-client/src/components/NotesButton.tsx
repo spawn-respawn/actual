@@ -10,7 +10,6 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
-import { css, cx } from '@emotion/css';
 
 import { useNotes } from '#hooks/useNotes';
 
@@ -70,19 +69,15 @@ export function NotesButton({
           ref={triggerRef}
           variant="bare"
           aria-label={t('View notes')}
-          className={cx(
-            css({
-              color: defaultColor,
-              ...style,
-              padding: 4,
-              ...(showPlaceholder && {
-                opacity: hasNotes || isOpen ? 1 : 0.3,
-              }),
-              ...(isOpen && { color: theme.buttonNormalText }),
-              '&:hover': { opacity: 1 },
-            }),
-            !hasNotes && !isOpen && !showPlaceholder ? 'hover-visible' : '',
-          )}
+          className={`tw:p-[4px]! tw:[&:hover]:opacity-100 ${showPlaceholder ? (hasNotes || isOpen ? 'tw:opacity-100' : 'tw:opacity-30') : !hasNotes && !isOpen ? 'hover-visible' : ''}`}
+          style={({ isHovered }) => ({
+            color: isHovered
+              ? theme.buttonBareTextHover
+              : isOpen
+                ? theme.buttonNormalText
+                : defaultColor,
+            ...style,
+          })}
           data-placeholder={showPlaceholder}
           onPress={() => {
             setIsOpen(true);

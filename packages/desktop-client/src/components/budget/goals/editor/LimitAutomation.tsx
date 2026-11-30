@@ -11,7 +11,6 @@ import {
 } from '@actual-app/core/shared/months';
 import { amountToInteger, integerToAmount } from '@actual-app/core/shared/util';
 import type { LimitTemplate } from '@actual-app/core/types/models/templates';
-import { css } from '@emotion/css';
 import { getDay } from 'date-fns/getDay';
 import { setDay } from 'date-fns/setDay';
 
@@ -51,12 +50,6 @@ export const LimitAutomation = ({
   const dayOfWeek = getDay(parseDate(start));
   const hold = template.hold;
 
-  const selectButtonClassName = css({
-    '&[data-hovered]': {
-      backgroundColor: theme.buttonNormalBackgroundHover,
-    },
-  });
-
   const weekdayField = (
     <FormField style={{ flex: TWO_UP_FIELD_FLEX }}>
       <FormLabel title={t('Weekday')} htmlFor="weekday-field" />
@@ -73,7 +66,6 @@ export const LimitAutomation = ({
           )
         }
         options={Object.entries(daysOfWeek)}
-        className={selectButtonClassName}
       />
     </FormField>
   );
@@ -116,7 +108,6 @@ export const LimitAutomation = ({
           ['weekly', t('Week')],
           ['monthly', t('Month')],
         ]}
-        className={selectButtonClassName}
       />
     </FormField>
   );

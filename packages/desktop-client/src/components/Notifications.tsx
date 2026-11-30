@@ -13,7 +13,6 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { removeNotification } from '#notifications/notificationsSlice';
 import type { NotificationWithId } from '#notifications/notificationsSlice';
@@ -298,8 +297,16 @@ function Notification({
                   onRemove();
                   setLoading(false);
                 }}
-                className={css({
-                  backgroundColor: 'transparent',
+                className="tw:shrink-0"
+                style={({ isHovered, isPressed }) => ({
+                  backgroundColor:
+                    isHovered || isPressed
+                      ? positive
+                        ? theme.noticeBackground
+                        : error
+                          ? theme.errorBackground
+                          : theme.warningBackground
+                      : 'transparent',
                   border: `1px solid ${
                     positive
                       ? theme.noticeBorder
@@ -309,14 +316,6 @@ function Notification({
                   }`,
                   color: 'currentColor',
                   ...styles.mediumText,
-                  flexShrink: 0,
-                  '&[data-hovered], &[data-pressed]': {
-                    backgroundColor: positive
-                      ? theme.noticeBackground
-                      : error
-                        ? theme.errorBackground
-                        : theme.warningBackground,
-                  },
                   ...narrowStyle,
                 })}
               >

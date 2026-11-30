@@ -2,16 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 import { Input } from '@actual-app/components/input';
-import { css } from '@emotion/css';
-
-// Plain numeric text input - no browser spin buttons
-const NUMBER_INPUT_CLASS = css({
-  '&::-webkit-outer-spin-button, &::-webkit-inner-spin-button': {
-    WebkitAppearance: 'none',
-    margin: 0,
-  },
-  MozAppearance: 'textfield',
-});
 
 type MonteCarloNumberInputProps = {
   /** Committed value; a fraction when scale is 100, plain number otherwise */
@@ -97,7 +87,7 @@ export function MonteCarloNumberInput({
     <Input
       ref={inputRef}
       type="number"
-      className={NUMBER_INPUT_CLASS}
+      className="tw:number-input-no-spinner"
       min={min}
       max={max}
       step={step}

@@ -13,7 +13,6 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 import type { CategoryGroupEntity } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import { AutoTextSize } from 'auto-text-size';
 
 import { PrivacyFilter } from '#components/PrivacyFilter';
@@ -178,13 +177,10 @@ function IncomeGroupName({
     >
       <Button
         variant="bare"
-        className={css({
-          flexShrink: 0,
-          color: theme.pageTextSubdued,
-          '&[data-pressed]': {
-            backgroundColor: 'transparent',
-          },
-          marginLeft: -5,
+        className="tw:-ml-[5px]!"
+        style={({ isHovered, isPressed }) => ({
+          color: isHovered ? theme.buttonBareTextHover : theme.pageTextSubdued,
+          backgroundColor: isPressed ? 'transparent' : undefined,
         })}
         onPress={() => onToggleCollapse(group.id)}
       >

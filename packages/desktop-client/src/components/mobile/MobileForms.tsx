@@ -13,7 +13,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { Toggle } from '@actual-app/components/toggle';
 import { View } from '@actual-app/components/view';
-import { css, cx } from '@emotion/css';
 
 type FieldLabelProps = {
   title: string;
@@ -47,26 +46,8 @@ const valueStyle = {
   height: styles.mobileMinHeight,
 };
 
-export const hideNativeDateIconClassName = css({
-  '&::-webkit-calendar-picker-indicator': {
-    display: 'none',
-  },
-  '&::-webkit-date-and-time-value': {
-    textAlign: 'left',
-  },
-});
-
-const iconFieldWrapperClassName = css({
-  ...valueStyle,
-  flexDirection: 'row',
-  alignItems: 'center',
-  paddingLeft: 8,
-  paddingRight: 8,
-  gap: 8,
-  '&:focus-within': {
-    borderColor: theme.formInputBorderSelected,
-  },
-});
+export const hideNativeDateIconClassName =
+  'tw:[&::-webkit-calendar-picker-indicator]:hidden tw:[&::-webkit-date-and-time-value]:text-left';
 
 type InputFieldProps = ComponentPropsWithRef<typeof Input> & {
   iconStart?: ReactNode;
@@ -95,7 +76,15 @@ export function InputField({
   if (iconStart || iconEnd) {
     return (
       <View
-        className={iconFieldWrapperClassName}
+        className="tw:focus-within:border-mobile-field-focus!"
+        style={{
+          ...valueStyle,
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingLeft: 8,
+          paddingRight: 8,
+          gap: 8,
+        }}
         nativeStyle={{
           backgroundColor: disabled
             ? theme.formInputTextReadOnlySelection
@@ -123,12 +112,7 @@ export function InputField({
           }}
           {...props}
           className={renderProps =>
-            cx(
-              hideNativeDateIconClassName,
-              typeof className === 'function'
-                ? className(renderProps)
-                : className,
-            )
+            `${hideNativeDateIconClassName} ${(typeof className === 'function' ? className(renderProps) : className) ?? ''}`
           }
         />
         {iconEnd && <View style={iconStyle}>{iconEnd}</View>}
@@ -167,24 +151,6 @@ type TapFieldProps = ComponentPropsWithRef<typeof Button> & {
   textStyle?: CSSProperties;
 };
 
-const defaultTapFieldClassName = () =>
-  css({
-    ...valueStyle,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.tableBackground,
-    '&[data-disabled]': {
-      backgroundColor: theme.formInputTextReadOnlySelection,
-    },
-    '&[data-pressed]': {
-      opacity: 0.5,
-      boxShadow: 'none',
-    },
-    '&[data-hovered]': {
-      boxShadow: 'none',
-    },
-  });
-
 export function TapField({
   value,
   children,
@@ -194,6 +160,7 @@ export function TapField({
   rightContent,
   alwaysShowRightContent,
   textStyle,
+  style,
   ref,
   ...props
 }: TapFieldProps) {
@@ -202,12 +169,25 @@ export function TapField({
     <Button
       ref={ref}
       bounce={false}
-      className={renderProps =>
-        cx(
-          defaultTapFieldClassName(),
-          typeof className === 'function' ? className(renderProps) : className,
-        )
-      }
+      className={renderProps => {
+        const customClassName =
+          typeof className === 'function' ? className(renderProps) : className;
+        return `tw:data-pressed:opacity-50 ${customClassName ?? ''}`;
+      }}
+      style={renderProps => ({
+        ...valueStyle,
+        flexDirection: 'row',
+        alignItems: 'center',
+        ...(renderProps.isDisabled
+          ? { backgroundColor: theme.formInputTextReadOnlySelection }
+          : !renderProps.isHovered
+            ? { backgroundColor: theme.tableBackground }
+            : {}),
+        ...(renderProps.isHovered || renderProps.isPressed
+          ? { boxShadow: 'none' }
+          : {}),
+        ...(typeof style === 'function' ? style(renderProps) : style),
+      })}
       {...props}
     >
       {children ? (
@@ -264,21 +244,7 @@ export function ToggleField({
       isDisabled={isDisabled}
       onToggle={onToggle}
       style={style}
-      className={String(
-        css([
-          {
-            '& [data-toggle-container]': {
-              width: 50,
-              height: 24,
-            },
-            '& [data-toggle]': {
-              width: 20,
-              height: 20,
-            },
-          },
-          className,
-        ]),
-      )}
+      className={`tw:[&_[data-toggle-container]]:h-[24px]! tw:[&_[data-toggle-container]]:w-[50px]! tw:[&_[data-toggle]]:size-[20px]! ${className ?? ''}`}
     />
   );
 }

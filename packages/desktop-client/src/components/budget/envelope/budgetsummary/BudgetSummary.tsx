@@ -12,7 +12,6 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { css } from '@emotion/css';
 
 import { useEnvelopeBudget } from '#components/budget/envelope/EnvelopeBudgetContext';
 import { NotesButton } from '#components/NotesButton';
@@ -122,16 +121,7 @@ export const BudgetSummary = memo(({ month }: BudgetSummaryProps) => {
           </View>
 
           <div
-            className={css([
-              {
-                textAlign: 'center',
-                marginTop: 3,
-                fontSize: 18,
-                fontWeight: 500,
-                textDecorationSkip: 'ink',
-              },
-              currentMonth === month && { fontWeight: 'bold' },
-            ])}
+            className={`tw:mt-[3px] tw:text-center tw:text-[18px] tw:[text-decoration-skip:ink] ${currentMonth === month ? 'tw:font-bold' : 'tw:font-medium'}`}
           >
             {monthUtils.format(month, 'MMMM', locale)}
           </div>

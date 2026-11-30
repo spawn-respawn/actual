@@ -16,7 +16,6 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View, viewStyles } from '@actual-app/components/view';
 import { getNormalisedString } from '@actual-app/core/shared/normalisation';
-import { css, cx } from '@emotion/css';
 import Downshift from 'downshift';
 import type { StateChangeTypes } from 'downshift';
 
@@ -179,14 +178,8 @@ function defaultRenderItems<T extends AutocompleteItem>(
             // * https://github.com/WebKit/WebKit/blob/58956cf59ba01267644b5e8fe766efa7aa6f0c5c/Source/WebKit/WebProcess/WebPage/ios/WebPageIOS.mm#L783
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
             role="button"
-            className={css({
-              padding: 5,
-              cursor: 'default',
-              backgroundColor:
-                highlightedIndex === index
-                  ? theme.menuAutoCompleteBackgroundHover
-                  : undefined,
-            })}
+            className="tw:cursor-default tw:p-[5px] tw:data-highlighted:bg-autocomplete-highlight"
+            data-highlighted={highlightedIndex === index || undefined}
           >
             {name}
           </div>
@@ -488,10 +481,7 @@ function SingleAutocomplete<T extends AutocompleteItem>({
           // Super annoying but it works best to return a div so we
           // can't use a View here, but we can fake it be using the
           // className
-          <div
-            className={cx(viewStyles, css({ display: 'flex' }))}
-            {...containerProps}
-          >
+          <div className={viewStyles} {...containerProps}>
             <View ref={triggerRef} style={{ flexShrink: 0 }}>
               {renderInput(
                 (() => {
@@ -706,12 +696,8 @@ function MultiItem({ name, onRemove }: MultiItemProps) {
   );
 }
 
-const defaultMultiAutocompleteInputClassName = css({
-  flex: 1,
-  minWidth: 30,
-  border: 0,
-  '&[data-focused]': { border: 0, boxShadow: 'none' },
-});
+const defaultMultiAutocompleteInputClassName =
+  'tw:flex-1 tw:min-w-[30px] tw:border-0! tw:data-focused:[box-shadow:none]!';
 
 type MultiAutocompleteProps<T extends AutocompleteItem> =
   CommonAutocompleteProps<T> & {
@@ -816,11 +802,8 @@ function MultiAutocomplete<T extends AutocompleteItem>({
             className={
               typeof inputClassName === 'function'
                 ? renderProps =>
-                    cx(
-                      defaultMultiAutocompleteInputClassName,
-                      inputClassName(renderProps),
-                    )
-                : cx(defaultMultiAutocompleteInputClassName, inputClassName)
+                    `${defaultMultiAutocompleteInputClassName} ${inputClassName(renderProps) ?? ''}`
+                : `${defaultMultiAutocompleteInputClassName} ${inputClassName ?? ''}`
             }
           />
         </View>

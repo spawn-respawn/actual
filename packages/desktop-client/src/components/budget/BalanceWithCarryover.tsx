@@ -14,7 +14,6 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import type { TransObjectLiteral } from '@actual-app/core/types/util';
-import { css } from '@emotion/css';
 
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
@@ -22,7 +21,15 @@ import { useFormat } from '#hooks/useFormat';
 import { useSheetValue } from '#hooks/useSheetValue';
 import type { Binding } from '#spreadsheet';
 
-import { makeBalanceAmountStyle } from './util';
+import { getBalanceAmountColor } from './util';
+
+const balanceColorClasses = {
+  budgetNumberNegative: 'tw:text-budget-amount-negative',
+  budgetNumberZero: 'tw:text-budget-amount-zero',
+  budgetNumberPositive: 'tw:text-budget-amount-positive',
+  templateNumberUnderFunded: 'tw:text-budget-goal-underfunded',
+  templateNumberFunded: 'tw:text-budget-goal-funded',
+} satisfies Record<ReturnType<typeof getBalanceAmountColor>, string>;
 
 type CarryoverIndicatorProps = {
   style?: CSSProperties;
@@ -117,9 +124,9 @@ export function BalanceWithCarryover({
   const budgetedValue = useSheetValue(budgeted);
   const longGoalValue = useSheetValue(longGoal);
   const isGoalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
-  const getBalanceAmountStyle = useCallback(
+  const getAmountColor = useCallback(
     (balanceValue: number) =>
-      makeBalanceAmountStyle(
+      getBalanceAmountColor(
         balanceValue,
         isGoalTemplatesEnabled ? goalValue : null,
         longGoalValue === 1 ? balanceValue : budgetedValue,
@@ -136,20 +143,8 @@ export function BalanceWithCarryover({
     [budgetedValue, goalValue, longGoalValue],
   );
 
-  const getDefaultClassName = useCallback(
-    (balanceValue: number) =>
-      css({
-        ...getBalanceAmountStyle(balanceValue),
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        textAlign: 'right',
-        ...(!isDisabled && {
-          cursor: 'pointer',
-        }),
-        ':hover': { textDecoration: 'underline' },
-      }),
-    [getBalanceAmountStyle, isDisabled],
-  );
+  const getDefaultClassName = (balanceValue: number) =>
+    `tw:overflow-hidden tw:text-ellipsis tw:text-right tw:[&:hover]:underline ${isDisabled ? '' : 'tw:cursor-pointer'} ${balanceColorClasses[getAmountColor(balanceValue)]}`;
   const GoalStatusDisplay = useCallback(
     (balanceValue, type) => {
       return (
@@ -282,7 +277,7 @@ export function BalanceWithCarryover({
 
           {carryoverValue && (
             <CarryoverIndicatorComponent
-              style={getBalanceAmountStyle(balanceValue)}
+              style={{ color: theme[getAmountColor(balanceValue)] }}
             />
           )}
           {shouldInlineGoalStatus &&

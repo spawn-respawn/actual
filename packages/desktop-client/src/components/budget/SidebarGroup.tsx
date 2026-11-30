@@ -15,7 +15,6 @@ import type {
   CategoryEntity,
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
-import { css, cx } from '@emotion/css';
 
 import { NotesButton } from '#components/NotesButton';
 import { InputCell } from '#components/table';
@@ -174,12 +173,12 @@ export function SidebarGroup({
               <Button
                 variant="bare"
                 aria-label={t('Add category')}
-                className={cx(
-                  css({
-                    color: theme.pageTextLight,
-                  }),
-                  'hover-visible',
-                )}
+                className="hover-visible"
+                style={({ isHovered }) => ({
+                  color: isHovered
+                    ? theme.buttonBareTextHover
+                    : theme.pageTextLight,
+                })}
                 onPress={() => {
                   onShowNewCategory?.(group.id);
                 }}

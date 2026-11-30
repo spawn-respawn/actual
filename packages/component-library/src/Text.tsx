@@ -1,8 +1,7 @@
 import React, { forwardRef } from 'react';
 import type { HTMLProps, ReactNode, Ref } from 'react';
 
-import { css, cx } from '@emotion/css';
-
+import { styleClass as css, joinStyles as cx } from './runtimeStyles';
 import type { CSSProperties } from './styles';
 
 type TextProps = Omit<HTMLProps<HTMLSpanElement>, 'style'> & {

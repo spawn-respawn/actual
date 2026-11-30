@@ -12,6 +12,7 @@ import {
 } from '@actual-app/core/default-filesystem';
 import babel from '@rolldown/plugin-babel';
 import inject from '@rollup/plugin-inject';
+import tailwindcss from '@tailwindcss/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import type { PreRenderedAsset } from 'rolldown';
@@ -47,7 +48,7 @@ const addWatchers = (): Plugin => ({
 });
 
 const injectPlugin = (options?: Parameters<typeof inject>[0]): Plugin => {
-  // Rollup plugins are currently slightly API-incompatible with Rolldown plugins, but not in a way that prevents them from working here.
+  // SAFETY: the inject plugin uses hooks supported by both Rollup and Rolldown.
   return inject(options) as unknown as Plugin;
 };
 
@@ -343,6 +344,8 @@ export default defineConfig(async ({ mode, command }) => {
       },
     },
     resolve: {
+      // Shared workspace packages must use the same React instance as the app.
+      dedupe: ['react', 'react-dom'],
       ...(mode !== 'browser' && {
         conditions: ['electron-renderer', 'module', 'browser', 'default'],
       }),
@@ -396,6 +399,7 @@ export default defineConfig(async ({ mode, command }) => {
               ],
             },
           }),
+      tailwindcss(),
       injectShims(),
       addWatchers(),
       mode === 'desktop' || isVitest ? undefined : lootCoreBackend(),
@@ -418,7 +422,7 @@ export default defineConfig(async ({ mode, command }) => {
       globals: true,
       setupFiles: './src/setupTests.ts',
       testTimeout: 10000,
-      onConsoleLog(log: string, type: 'stdout' | 'stderr'): boolean | void {
+      onConsoleLog(_log: string, type: 'stdout' | 'stderr'): boolean | void {
         // print only console.error
         return type === 'stderr';
       },

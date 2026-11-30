@@ -5,9 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { ButtonWithLoading } from '@actual-app/components/button';
 import { BigInput } from '@actual-app/components/input';
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 type ConfirmPasswordFormProps = {
   buttons: ReactNode;
@@ -139,12 +137,7 @@ export function ConfirmOldPasswordForm({
           setPassword(e.target.value)
         }
         onEnter={onSubmit}
-        className={css({
-          borderColor: theme.buttonMenuBorder,
-          borderWidth: 1,
-          borderStyle: 'solid',
-          '&[data-focused]': {},
-        })}
+        className="tw:[&:not([data-focused])]:[border:1px_solid_var(--color-buttonMenuBorder)]!"
       />
 
       <View

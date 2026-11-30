@@ -1,17 +1,21 @@
 import React from 'react';
-import type { ComponentProps, MouseEventHandler, ReactNode } from 'react';
+import type {
+  ComponentProps,
+  CSSProperties as InlineStyle,
+  MouseEventHandler,
+  ReactNode,
+} from 'react';
 import { NavLink, useMatch } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
-import { styles } from '@actual-app/components/styles';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 
 import { useNavigate } from '#hooks/useNavigate';
 
 type TextLinkProps = {
+  className?: string;
   style?: CSSProperties;
   onClick?: MouseEventHandler;
   children?: ReactNode;
@@ -22,15 +26,17 @@ type ButtonLinkProps = Omit<
   'variant' | 'style'
 > & {
   buttonVariant?: ComponentProps<typeof Button>['variant'];
-  style?: CSSProperties;
+  style?: InlineStyle;
   to?: string;
-  activeStyle?: CSSProperties;
+  activeStyle?: InlineStyle;
 };
 
 type InternalLinkProps = {
   to?: string;
-  style?: CSSProperties;
-  activeStyle?: CSSProperties;
+  className?: string;
+  activeClassName?: string;
+  style?: InlineStyle;
+  activeStyle?: InlineStyle;
   children?: ReactNode;
   isDisabled?: boolean;
   isExactPathMatch?: boolean;
@@ -100,16 +106,11 @@ const ButtonLink = ({ to, style, activeStyle, ...props }: ButtonLinkProps) => {
   const match = useMatch({ path, end: false });
   return (
     <Button
-      className={() =>
-        String(
-          css({
-            ...style,
-            '&[data-pressed]': activeStyle,
-            ...(match ? activeStyle : {}),
-          }),
-        )
-      }
       {...props}
+      style={({ isPressed }) => ({
+        ...style,
+        ...((match || isPressed) && activeStyle),
+      })}
       variant={props.buttonVariant}
       onPress={e => {
         props.onPress?.(e);
@@ -121,6 +122,8 @@ const ButtonLink = ({ to, style, activeStyle, ...props }: ButtonLinkProps) => {
 
 const InternalLink = ({
   to,
+  className,
+  activeClassName,
   style,
   activeStyle,
   children,
@@ -133,7 +136,8 @@ const InternalLink = ({
   return (
     <NavLink
       to={path}
-      className={css([styles.smallText, style, match ? activeStyle : null])}
+      className={`tw:text-[13px] ${className ?? ''} ${match ? (activeClassName ?? '') : ''}`}
+      style={{ ...style, ...(match && activeStyle) }}
       onClick={e => {
         if (isDisabled) {
           e.preventDefault();

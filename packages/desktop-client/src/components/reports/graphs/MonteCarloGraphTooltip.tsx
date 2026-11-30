@@ -1,8 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { FinancialText } from '#components/FinancialText';
 import { useFormat } from '#hooks/useFormat';
@@ -90,17 +88,7 @@ export function MonteCarloGraphTooltip({
             },
           ];
     return (
-      <div
-        className={css({
-          zIndex: 1000,
-          pointerEvents: 'none',
-          borderRadius: 2,
-          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
-          backgroundColor: theme.menuBackground,
-          color: theme.menuItemText,
-          padding: 10,
-        })}
-      >
+      <div className="tw:report-tooltip tw:pointer-events-none tw:z-[1000]">
         <div style={{ marginBottom: 10 }}>
           <strong>
             {point.year === 0
@@ -112,12 +100,8 @@ export function MonteCarloGraphTooltip({
           {rows.map(row => (
             <View
               key={row.label}
-              className={css({
-                display: 'flex',
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                gap: 20,
-              })}
+              className="tw:justify-between tw:gap-[20px]"
+              style={{ flexDirection: 'row' }}
             >
               <div>{row.label}</div>
               <div>

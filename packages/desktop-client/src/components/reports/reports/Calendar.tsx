@@ -26,7 +26,6 @@ import type {
   TimeFrame,
   TransactionEntity,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import { useDrag } from '@use-gesture/react';
 import { format as formatDate, parseISO } from 'date-fns';
 
@@ -724,10 +723,12 @@ function CalendarInner({ widget, parameters }: CalendarInnerProps) {
                         ? open({ canceled: false })
                         : close()
                     }
-                    className={css({
-                      color: theme.pageTextSubdued,
-                      height: 42,
-                      '&[data-pressed]': { backgroundColor: 'transparent' },
+                    className="tw:h-[42px]"
+                    style={({ isHovered, isPressed }) => ({
+                      color: isHovered
+                        ? theme.buttonBareTextHover
+                        : theme.pageTextSubdued,
+                      backgroundColor: isPressed ? 'transparent' : undefined,
                     })}
                   >
                     {!mobileTransactionsOpen && (

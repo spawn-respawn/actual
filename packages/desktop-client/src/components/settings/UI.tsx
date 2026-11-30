@@ -6,9 +6,7 @@ import { useLocation } from 'react-router';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
-import { tokens } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { Link } from '#components/common/Link';
 
@@ -21,18 +19,13 @@ type SettingProps = {
 export const Setting = ({ primaryAction, style, children }: SettingProps) => {
   return (
     <View
-      className={css([
-        {
-          backgroundColor: theme.pillBackground,
-          alignSelf: 'flex-start',
-          alignItems: 'flex-start',
-          padding: 15,
-          borderRadius: 4,
-          border: '1px solid ' + theme.pillBorderDark,
-          width: '100%',
-        },
-        style,
-      ])}
+      className="tw:w-full tw:self-start tw:rounded-[4px] tw:bg-settings-panel"
+      style={{
+        alignItems: 'flex-start',
+        padding: 15,
+        border: '1px solid ' + theme.pillBorderDark,
+        ...style,
+      }}
     >
       <View
         style={{
@@ -63,13 +56,8 @@ export const AdvancedToggle = ({ children }: AdvancedToggleProps) => {
         gap: 20,
         alignItems: 'flex-start',
         marginBottom: 25,
-        width: '100%',
       }}
-      className={css({
-        [`@media (min-width: ${tokens.breakpoint_small})`]: {
-          width: 'auto',
-        },
-      })}
+      className="tw:w-full tw:app-small:w-auto"
       innerRef={el => {
         if (el && location.hash === '#advanced') {
           el.scrollIntoView(true);

@@ -3,12 +3,6 @@ import type { CSSProperties } from 'react';
 
 import { SvgRefresh } from '@actual-app/components/icons/v1';
 import { View } from '@actual-app/components/view';
-import { keyframes } from '@emotion/css';
-
-const spin = keyframes({
-  '0%': { transform: 'rotateZ(0deg)' },
-  '100%': { transform: 'rotateZ(360deg)' },
-});
 
 type AnimatedRefreshProps = {
   animating: boolean;
@@ -24,11 +18,7 @@ export function AnimatedRefresh({
   height,
 }: AnimatedRefreshProps) {
   return (
-    <View
-      style={{
-        animation: animating ? `${spin} 1s infinite linear` : undefined,
-      }}
-    >
+    <View className={animating ? 'tw:animate-spin' : undefined}>
       <SvgRefresh
         width={width ? width : 14}
         height={height ? height : 14}

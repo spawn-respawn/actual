@@ -1,0 +1,23 @@
+@keyframes actual-delayed-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes actual-loading-rotation {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(666deg);
+  }
+}
+
+.actual-loading-spinner {
+  animation: actual-loading-rotation 1.6s cubic-bezier(0.17, 0.67, 0.83, 0.67)
+    infinite;
+  line-height: 0;
+}

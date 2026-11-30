@@ -2,9 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
 import { isElectron } from '@actual-app/core/shared/environment';
-import { css } from '@emotion/css';
 
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
@@ -17,11 +15,6 @@ type MobileLinkedNotesProps = {
   separator: string;
   isFilePath: boolean;
 };
-
-const linkStyles = css({
-  color: theme.pageTextLink,
-  textDecoration: 'underline',
-});
 
 export function MobileLinkedNotes({
   displayText,
@@ -58,7 +51,7 @@ export function MobileLinkedNotes({
 
   return (
     <>
-      <Text className={linkStyles} onClick={handleClick}>
+      <Text className="tw:text-page-link tw:underline" onClick={handleClick}>
         {displayText}
       </Text>
       {separator}

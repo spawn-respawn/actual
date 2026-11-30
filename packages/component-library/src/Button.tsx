@@ -2,9 +2,8 @@ import React, { forwardRef, useMemo } from 'react';
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from 'react';
 import { Button as ReactAriaButton } from 'react-aria-components';
 
-import { css, cx } from '@emotion/css';
-
 import { AnimatedLoading } from './icons/AnimatedLoading';
+import { styleClass as css, joinStyles as cx } from './runtimeStyles';
 import { styles } from './styles';
 import { theme } from './theme';
 import { View } from './View';

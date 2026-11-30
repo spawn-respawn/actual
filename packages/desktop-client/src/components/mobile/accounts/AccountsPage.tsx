@@ -23,7 +23,6 @@ import { TextOneLine } from '@actual-app/components/text-one-line';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 
 import { useMoveAccountMutation, useSyncAndDownloadMutation } from '#accounts';
 import { isAccountFailedSync } from '#accounts/syncStatus';
@@ -73,22 +72,18 @@ function AccountHeader<SheetFieldName extends SheetFields<'account'>>({
       variant="bare"
       aria-label={t('View {{name}} transactions', { name })}
       onPress={onPress ? onPress : () => navigate(`/accounts/${id}`)}
-      style={{
+      style={({ isPressed, isHovered }) => ({
         height: ROW_HEIGHT,
         width: '100%',
         padding: '0 18px',
         color: theme.pageTextLight,
+        // Match the feel of the other account buttons.
+        ...((isPressed || isHovered) && {
+          backgroundColor: 'transparent',
+          transform: 'translateY(1px)',
+        }),
         ...style,
-      }}
-      // to match the feel of the other account buttons
-      className={css([
-        {
-          '&[data-pressed], &[data-hovered]': {
-            backgroundColor: 'transparent',
-            transform: 'translateY(1px)',
-          },
-        },
-      ])}
+      })}
     >
       <View style={{ flex: 1, alignItems: 'center', flexDirection: 'row' }}>
         <Text
@@ -153,12 +148,7 @@ function AccountListItem({
   return (
     <ListBoxItem
       textValue={account.name}
-      className={css({
-        borderBottom: `1px solid ${theme.tableBorder}`,
-        '&:last-child': {
-          borderBottom: 'none',
-        },
-      })}
+      className="tw:[border-bottom:1px_solid_var(--color-tableBorder)] tw:last:border-b-0"
       {...props}
     >
       {itemProps => (
@@ -463,14 +453,7 @@ const AccountList = forwardRef<HTMLDivElement, AccountListProps>(
         return (
           <DropIndicator
             target={target}
-            className={css({
-              '&[data-drop-target]': {
-                height: 4,
-                backgroundColor: theme.tableBorderSeparator,
-                opacity: 1,
-                borderRadius: 4,
-              },
-            })}
+            className="tw:data-drop-target:h-[4px] tw:data-drop-target:rounded-[4px] tw:data-drop-target:bg-table-border-separator tw:data-drop-target:opacity-100"
           />
         );
       },

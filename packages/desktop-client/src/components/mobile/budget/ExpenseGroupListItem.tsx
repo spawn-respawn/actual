@@ -16,7 +16,6 @@ import type {
   CategoryEntity,
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import { AutoTextSize } from 'auto-text-size';
 
 import { PrivacyFilter } from '#components/PrivacyFilter';
@@ -211,13 +210,10 @@ function ExpenseGroupName({
       />
       <Button
         variant="bare"
-        className={css({
-          flexShrink: 0,
-          color: theme.pageTextSubdued,
-          '&[data-pressed]': {
-            backgroundColor: 'transparent',
-          },
-          marginLeft: -5,
+        className="tw:-ml-[5px]!"
+        style={({ isHovered, isPressed }) => ({
+          color: isHovered ? theme.buttonBareTextHover : theme.pageTextSubdued,
+          backgroundColor: isPressed ? 'transparent' : undefined,
         })}
         onPress={() => onToggleCollapse(group.id)}
       >

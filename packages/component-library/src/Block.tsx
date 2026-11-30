@@ -1,7 +1,6 @@
 import type { HTMLProps, Ref } from 'react';
 
-import { css, cx } from '@emotion/css';
-
+import { styleClass as css, joinStyles as cx } from './runtimeStyles';
 import type { CSSProperties } from './styles';
 
 type BlockProps = Omit<HTMLProps<HTMLDivElement>, 'style'> & {

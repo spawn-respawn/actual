@@ -1,0 +1,110 @@
+.actual-day-range-calendar {
+  width: 260px;
+}
+.actual-day-range-calendar .calendar-header {
+  display: -webkit-box;
+  display: -webkit-flex;
+  display: -ms-flexbox;
+  display: flex;
+  -webkit-flex-direction: row;
+  -ms-flex-direction: row;
+  flex-direction: row;
+  -webkit-align-items: center;
+  -webkit-box-align: center;
+  -ms-flex-align: center;
+  align-items: center;
+  -webkit-box-pack: justify;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.actual-day-range-calendar .calendar-header button {
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 5px;
+  cursor: pointer;
+  display: flex;
+}
+.actual-day-range-calendar .calendar-header button:hover {
+  background-color: var(--color-buttonBareBackgroundHover);
+}
+.actual-day-range-calendar .calendar-header button[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+.actual-day-range-calendar .calendar-header select {
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 4px;
+  font-weight: bold;
+  font-size: 13px;
+  cursor: pointer;
+}
+.actual-day-range-calendar .calendar-header select:hover {
+  background-color: var(--color-buttonBareBackgroundHover);
+}
+.actual-day-range-calendar .calendar-header select option {
+  background-color: var(--color-tooltipBackground);
+  color: var(--color-tooltipText);
+}
+.actual-day-range-calendar .react-aria-CalendarGrid {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.actual-day-range-calendar .react-aria-CalendarHeaderCell {
+  color: var(--color-pageTextSubdued);
+  font-size: 10px;
+  font-weight: bold;
+  text-align: center;
+  padding: 2px 0;
+}
+.actual-day-range-calendar .react-aria-CalendarCell {
+  min-width: 28px;
+  height: 28px;
+  line-height: 28px;
+  text-align: center;
+  font-size: 12px;
+  cursor: pointer;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-outside-month] {
+  display: none;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-hovered] {
+  background-color: var(--color-buttonBareBackgroundHover);
+  border-radius: 4px;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-today] {
+  font-weight: bold;
+  box-shadow: inset 0 0 0 1px var(--color-pageTextPositive);
+  border-radius: 4px;
+  color: var(--color-pageTextPositive);
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-selected] {
+  background-color: var(--color-datePickerRangeBackground);
+  border-radius: 0;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-selection-start],
+.actual-day-range-calendar .react-aria-CalendarCell[data-selection-end] {
+  background-color: var(--color-buttonPrimaryBackground);
+  color: var(--color-buttonPrimaryText);
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-selection-start] {
+  border-radius: 4px 0 0 4px;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-selection-end] {
+  border-radius: 0 4px 4px 0;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+.actual-day-range-calendar .react-aria-CalendarCell[data-focus-visible] {
+  outline: 2px solid var(--color-buttonPrimaryBackground);
+  outline-offset: -2px;
+}

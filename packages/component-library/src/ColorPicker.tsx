@@ -14,8 +14,7 @@ import type {
   ColorSwatchProps,
 } from 'react-aria-components';
 
-import { css } from '@emotion/css';
-
+import './ColorPicker.css';
 import { Input } from './Input';
 import { Popover } from './Popover';
 
@@ -101,24 +100,7 @@ function ColorSwatchPicker({
         <ColorSwatchPickerItem
           key={color}
           color={color}
-          className={css({
-            position: 'relative',
-            outline: 'none',
-            borderRadius: '4px',
-            width: 'fit-content',
-            forcedColorAdjust: 'none',
-            cursor: 'pointer',
-
-            '&[data-selected]::after': {
-              content: '""',
-              position: 'absolute',
-              inset: 0,
-              border: '2px solid black',
-              outline: '2px solid white',
-              outlineOffset: '-4px',
-              borderRadius: 'inherit',
-            },
-          })}
+          className="actual-color-swatch-option"
         >
           <ColorSwatch />
         </ColorSwatchPickerItem>,

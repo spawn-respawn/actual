@@ -18,7 +18,6 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
-import { css, cx } from '@emotion/css';
 
 import { useReopenAccountMutation, useUpdateAccountMutation } from '#accounts';
 import { BalanceHistoryGraph } from '#components/accounts/BalanceHistoryGraph';
@@ -45,7 +44,6 @@ export const accountNameStyle: CSSProperties = {
   paddingLeft: 10,
   textDecoration: 'none',
   color: theme.sidebarItemText,
-  ':hover': { backgroundColor: theme.sidebarItemBackgroundHover },
   ...styles.smallText,
 };
 
@@ -168,18 +166,22 @@ export function Account<FieldName extends SheetFields<'account'>>({
             to={to}
             isDisabled={isEditing}
             isExactPathMatch={isExactPathMatch}
+            className="tw:[&:hover]:bg-[var(--color-sidebarItemBackgroundHover)]"
+            activeClassName="tw:sidebar-account-active"
             style={{
               ...accountNameStyle,
               ...style,
               position: 'relative',
-              borderLeft: '4px solid transparent',
+              borderLeftWidth: 4,
+              borderLeftStyle: 'solid',
+              borderLeftColor: 'transparent',
               ...(updated && {
                 fontWeight: 700,
                 color: theme.sidebarItemTextUpdated,
               }),
             }}
             activeStyle={{
-              borderColor: theme.sidebarItemAccentSelected,
+              borderLeftColor: theme.sidebarItemAccentSelected,
               color: theme.sidebarItemTextSelected,
               // This is kind of a hack, but we don't ever want the account
               // that the user is looking at to be "bolded" which means it
@@ -187,10 +189,6 @@ export function Account<FieldName extends SheetFields<'account'>>({
               // unbolds it, but it still "flashes" bold so this just
               // ignores it if it's active
               fontWeight: (style && style.fontWeight) || 'normal',
-              '& .dot': {
-                backgroundColor: theme.sidebarItemAccentSelected,
-                transform: 'translateX(-4.5px)',
-              },
             }}
           >
             <View
@@ -204,23 +202,14 @@ export function Account<FieldName extends SheetFields<'account'>>({
               }}
             >
               <div
-                className={cx(
-                  'dot',
-                  css({
-                    marginRight: 3,
-                    width: 5,
-                    height: 5,
-                    borderRadius: 5,
-                    backgroundColor: pending
-                      ? theme.sidebarItemBackgroundPending
-                      : failed
-                        ? theme.sidebarItemBackgroundFailed
-                        : theme.sidebarItemBackgroundPositive,
-                    marginLeft: 2,
-                    transition: 'transform .3s',
-                    opacity: connected ? 1 : 0,
-                  }),
-                )}
+                className={`dot tw:ml-[2px] tw:mr-[3px] tw:size-[5px] tw:rounded-[5px] tw:[transition:transform_.3s] ${connected ? 'tw:opacity-100' : 'tw:opacity-0'}`}
+                style={{
+                  backgroundColor: pending
+                    ? theme.sidebarItemBackgroundPending
+                    : failed
+                      ? theme.sidebarItemBackgroundFailed
+                      : theme.sidebarItemBackgroundPositive,
+                }}
               />
             </View>
 

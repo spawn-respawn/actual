@@ -40,7 +40,6 @@ import type {
   RuleActionEntity,
   RuleEntity,
 } from '@actual-app/core/types/models';
-import { css } from '@emotion/css';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TagMultiAutocomplete } from '#components/autocomplete/TagMultiAutocomplete';
@@ -116,10 +115,7 @@ export function FieldSelect<T extends string>({
         options={fields}
         value={value}
         onChange={onChange}
-        className={css({
-          color: theme.pageTextPositive,
-          '&[data-hovered]': { color: theme.pageTextPositive },
-        })}
+        className="tw:text-[var(--color-pageTextPositive)]!"
       />
     </View>
   );

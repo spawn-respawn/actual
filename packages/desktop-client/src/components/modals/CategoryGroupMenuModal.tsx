@@ -22,7 +22,6 @@ import { styles } from '@actual-app/components/styles';
 import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import {
   Modal,
@@ -212,15 +211,8 @@ export function CategoryGroupMenuModal({
               {isGoalTemplatesEnabled && (
                 <Button
                   variant="bare"
-                  className={css([
-                    actionButtonStyle,
-                    {
-                      '&[data-pressed], &[data-hovered]': {
-                        backgroundColor: 'transparent',
-                        color: buttonStyle.color,
-                      },
-                    },
-                  ])}
+                  className="tw:data-pressed:bg-transparent! tw:data-hovered:bg-transparent!"
+                  style={actionButtonStyle}
                   onPress={onShowMore}
                 >
                   {!showMore ? (

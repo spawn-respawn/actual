@@ -70,7 +70,6 @@ export function Item({
           textDecoration: 'none',
           color: theme.sidebarItemText,
           ...(forceHover ? hoverStyle : {}),
-          ':hover': hoverStyle,
         }}
         forceActive={forceActive}
         activeStyle={{

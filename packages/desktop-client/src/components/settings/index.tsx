@@ -7,11 +7,9 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Input } from '@actual-app/components/input';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
-import { tokens } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import { listen } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
-import { css } from '@emotion/css';
 
 import { getLatestAppVersion } from '#app/appSlice';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
@@ -62,15 +60,7 @@ function About() {
           flexDirection: 'column',
           gap: 10,
         }}
-        className={css({
-          [`@media (min-width: ${tokens.breakpoint_small})`]: {
-            display: 'grid',
-            gridTemplateRows: '1fr 1fr',
-            gridTemplateColumns: '50% 50%',
-            columnGap: '2em',
-            gridAutoFlow: 'column',
-          },
-        })}
+        className="tw:app-small:grid! tw:app-small:grid-flow-col tw:app-small:grid-cols-[50%_50%] tw:app-small:grid-rows-[1fr_1fr] tw:app-small:gap-x-[2em]!"
         data-vrt-mask
       >
         <Text>

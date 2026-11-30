@@ -3,7 +3,6 @@ import type { CSSProperties } from 'react';
 
 import { Button } from '@actual-app/components/button';
 import { theme } from '@actual-app/components/theme';
-import { css } from '@emotion/css';
 
 import { friendlyOp } from '#util/rule';
 
@@ -18,16 +17,12 @@ export function OpButton({ op, isSelected, style, onPress }: OpButtonProps) {
   return (
     <Button
       variant="bare"
-      style={style}
-      className={css({
-        backgroundColor: theme.pillBackground,
-        ...(isSelected && {
-          color: theme.buttonNormalSelectedText,
-          '&,:hover,:active': {
-            backgroundColor: theme.buttonNormalSelectedBackground,
-            color: theme.buttonNormalSelectedText,
-          },
-        }),
+      className={isSelected ? 'tw:operator-selected' : undefined}
+      style={({ isHovered, isPressed }) => ({
+        ...(!isSelected &&
+          !isHovered &&
+          !isPressed && { backgroundColor: theme.pillBackground }),
+        ...style,
       })}
       onPress={onPress}
     >

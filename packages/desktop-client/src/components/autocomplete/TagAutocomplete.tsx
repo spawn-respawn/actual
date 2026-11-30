@@ -13,7 +13,6 @@ import { Input } from '@actual-app/components/input';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { send } from '@actual-app/core/platform/client/connection';
-import { css } from '@emotion/css';
 
 import { useCurrentWordRange } from '#hooks/useCurrentWordRange';
 import { useCursorPosition } from '#hooks/useCursorPosition';
@@ -175,12 +174,8 @@ export function TagAutocomplete({
       <Popover
         isNonModal
         placement="bottom start"
-        className={css(styles.darkScrollbar, {
-          background: theme.menuAutoCompleteBackground,
-          borderRadius: 6,
-          boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
-          width: inputRef.current?.offsetWidth ?? 100,
-        })}
+        className={`tw:rounded-[6px] tw:bg-autocomplete-surface tw:[box-shadow:0_4px_6px_rgb(0_0_0/10%)] ${styles.darkScrollbar ? 'tw:dark-scrollbar' : ''}`}
+        style={{ width: inputRef.current?.offsetWidth ?? 100 }}
         offset={1}
         triggerRef={inputRef}
         isOpen={showPopup}

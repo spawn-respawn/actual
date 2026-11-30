@@ -10,7 +10,6 @@ import { animated, useSpring } from 'react-spring';
 
 import { View, viewStyles } from '@actual-app/components/view';
 import { addMonths, subMonths } from '@actual-app/core/shared/months';
-import { css } from '@emotion/css';
 
 import { useResizeObserver } from '#hooks/useResizeObserver';
 
@@ -74,13 +73,7 @@ export function BudgetSummaries() {
 
   return (
     <div
-      className={css([
-        { flex: 1, overflow: 'hidden' },
-        months.length === 1 && {
-          marginLeft: -4,
-          marginRight: -4,
-        },
-      ])}
+      className={`tw:flex-1 tw:overflow-hidden ${months.length === 1 ? 'tw:-mx-[4px]' : ''}`}
       ref={containerRef}
     >
       <animated.div

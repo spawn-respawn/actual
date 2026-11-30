@@ -1,8 +1,7 @@
 import React from 'react';
 import type { CSSProperties } from 'react';
 
-import { css } from '@emotion/css';
-
+import { styleClass as css } from './runtimeStyles';
 import { theme } from './theme';
 import { View } from './View';
 

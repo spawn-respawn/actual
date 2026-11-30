@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { css } from '@emotion/css';
-
+import { styleClass as css } from './runtimeStyles';
 import type { CSSProperties } from './styles';
 
 type InlineFieldProps = {

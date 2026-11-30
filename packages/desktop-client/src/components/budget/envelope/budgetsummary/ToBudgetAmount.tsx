@@ -3,11 +3,8 @@ import type { CSSProperties, MouseEventHandler } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Block } from '@actual-app/components/block';
-import { styles } from '@actual-app/components/styles';
-import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import {
   useEnvelopeSheetName,
@@ -52,7 +49,11 @@ export function ToBudgetAmount({
   }
   const num = availableValue ?? 0;
   const isNegative = num < 0;
-  const isPositive = num > 0;
+  const amountColorClass = isNegative
+    ? 'tw:text-to-budget-negative'
+    : num > 0
+      ? 'tw:text-to-budget-positive'
+      : 'tw:text-to-budget-zero';
 
   return (
     <View style={{ alignItems: 'center', ...style }}>
@@ -80,29 +81,8 @@ export function ToBudgetAmount({
               onClick={onClick}
               onContextMenu={onContextMenu}
               data-cellname={sheetName}
-              className={css([
-                styles.veryLargeText,
-                {
-                  fontWeight: 400,
-                  userSelect: 'none',
-                  cursor: 'pointer',
-                  color: isPositive
-                    ? theme.toBudgetPositive
-                    : isNegative
-                      ? theme.toBudgetNegative
-                      : theme.toBudgetZero,
-                  marginBottom: -1,
-                  borderBottom: '1px solid transparent',
-                  ':hover': {
-                    borderColor: isPositive
-                      ? theme.toBudgetPositive
-                      : isNegative
-                        ? theme.toBudgetNegative
-                        : theme.toBudgetZero,
-                  },
-                },
-                amountStyle,
-              ])}
+              className={`tw:-mb-px tw:cursor-pointer tw:[border-bottom:1px_solid_transparent] tw:text-[30px] tw:font-normal tw:select-none tw:[&:hover]:[border-bottom-color:currentColor] ${amountColorClass}`}
+              style={amountStyle}
             >
               <FinancialText>{format(num, 'financial')}</FinancialText>
             </Block>

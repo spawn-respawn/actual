@@ -7,7 +7,6 @@ import { SpaceBetween } from '@actual-app/components/space-between';
 import { theme } from '@actual-app/components/theme';
 import type { View } from '@actual-app/components/view';
 import { extractTagsForFilter } from '@actual-app/core/shared/tags';
-import { css } from '@emotion/css';
 
 import { useTagCSS } from '#hooks/useTagCSS';
 import { filterTags, useTags } from '#hooks/useTags';
@@ -80,15 +79,8 @@ function TagList<T extends AutocompleteItem>({
             {...getItemProps({ item })}
             // oxlint-disable-next-line jsx_a11y/prefer-tag-over-role
             role="button"
-            className={css({
-              unset: 'all',
-              cursor: 'pointer',
-              padding: '4px 6px 1px 6px',
-              backgroundColor:
-                highlightedIndex === index
-                  ? theme.menuAutoCompleteBackgroundHover
-                  : undefined,
-            })}
+            className="tw:autocomplete-tag-option tw:data-highlighted:bg-autocomplete-highlight"
+            data-highlighted={highlightedIndex === index || undefined}
           >
             <div className={getTagCSS(item.name.slice(1))}>{item.name}</div>
           </div>

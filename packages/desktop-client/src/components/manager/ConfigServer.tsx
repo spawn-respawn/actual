@@ -10,7 +10,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { isElectron } from '@actual-app/core/shared/environment';
-import { css } from '@emotion/css';
 
 import { Link } from '#components/common/Link';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
@@ -171,17 +170,7 @@ export function ElectronServerConfig({
         >
           <View style={{ flexDirection: 'column', gap: 5, flex: 1 }}>
             <Label title={t('Domain')} style={{ textAlign: 'left' }} />
-            <BigInput
-              value="localhost"
-              disabled
-              type="text"
-              className={css({
-                '&::-webkit-outer-spin-button, &::-webkit-inner-spin-button': {
-                  WebkitAppearance: 'none',
-                  margin: 0,
-                },
-              })}
-            />
+            <BigInput value="localhost" disabled type="text" />
           </View>
 
           <View style={{ flexDirection: 'column', gap: 5 }}>
@@ -194,14 +183,7 @@ export function ElectronServerConfig({
               value={String(electronServerPort)}
               aria-label={t('Port')}
               type="number"
-              className={css({
-                '&::-webkit-outer-spin-button, &::-webkit-inner-spin-button': {
-                  WebkitAppearance: 'none',
-                  margin: 0,
-                },
-                width: '7ch',
-                textAlign: 'center',
-              })}
+              className="tw:number-input-no-spinner tw:w-[7ch] tw:text-center"
               autoFocus
               maxLength={5}
               onChange={event =>

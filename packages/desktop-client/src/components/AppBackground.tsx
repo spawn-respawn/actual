@@ -5,7 +5,6 @@ import { Block } from '@actual-app/components/block';
 import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import { useSelector } from '#redux';
 
@@ -32,16 +31,12 @@ export function AppBackground({ isLoading }: AppBackgroundProps) {
         transitions((style, item) => (
           <animated.div key={item} style={style}>
             <View
-              className={css({
+              className="tw:inset-x-0 tw:top-0 tw:text-[var(--color-pageText)]"
+              style={{
                 position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                padding: 50,
-                paddingTop: 200,
-                color: theme.pageText,
+                padding: '200px 50px 50px',
                 alignItems: 'center',
-              })}
+              }}
             >
               <Block style={{ marginBottom: 20, fontSize: 18 }}>
                 {loadingText}

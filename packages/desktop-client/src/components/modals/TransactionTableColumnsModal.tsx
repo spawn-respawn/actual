@@ -7,7 +7,6 @@ import { Button } from '@actual-app/components/button';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { css } from '@emotion/css';
 
 import {
   Modal,
@@ -74,14 +73,7 @@ export function TransactionTableColumnsModal({
     renderDropIndicator: target => (
       <DropIndicator
         target={target}
-        className={css({
-          '&[data-drop-target]': {
-            height: 4,
-            backgroundColor: theme.tableBorderSeparator,
-            opacity: 1,
-            borderRadius: 4,
-          },
-        })}
+        className="tw:data-drop-target:h-[4px] tw:data-drop-target:rounded-[4px] tw:data-drop-target:bg-table-border-separator tw:data-drop-target:opacity-100"
       />
     ),
     onReorder: e => {
@@ -135,7 +127,7 @@ export function TransactionTableColumnsModal({
               items={columns}
               dragAndDropHooks={dragAndDropHooks}
               dependencies={[columnLabels]}
-              className={css({ display: 'flex', flexDirection: 'column' })}
+              className="tw:flex tw:flex-col"
             >
               {column => (
                 <TransactionTableColumnListItem
