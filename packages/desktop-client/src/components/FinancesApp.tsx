@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import * as undo from '@actual-app/core/platform/client/undo';
 
 import { getLatestAppVersion, sync } from '#app/appSlice';
+import { isAstroBudget } from '#astro-budget-mode';
 import { ProtectedRoute } from '#auth/ProtectedRoute';
 import { Permissions } from '#auth/types';
 import { useGlobalPref } from '#hooks/useGlobalPref';
@@ -43,6 +44,13 @@ import { Titlebar } from './Titlebar';
 import { Tour } from './tour/Tour';
 import { TourAutoOffer } from './tour/TourAutoOffer';
 import { TourProvider } from './tour/TourProvider';
+
+function PageUnavailable() {
+  const { t } = useTranslation();
+  return (
+    <output>{t('This page is not available in the D1 preview yet.')}</output>
+  );
+}
 
 function NarrowNotSupported({
   redirectTo = '/budget',
@@ -107,6 +115,7 @@ export function FinancesApp() {
   const multiuserEnabled = useMultiuserEnabled();
 
   const init = useEffectEvent(() => {
+    if (isAstroBudget) return;
     // Wait a little bit to make sure the sync button will get the
     // sync start event. This can be improved later.
     setTimeout(async () => {
@@ -142,7 +151,7 @@ export function FinancesApp() {
   useEffect(() => init(), []);
 
   useEffect(() => {
-    void dispatch(getLatestAppVersion());
+    if (!isAstroBudget) void dispatch(getLatestAppVersion());
   }, [dispatch]);
 
   useEffect(() => {
@@ -197,11 +206,15 @@ export function FinancesApp() {
     <TourProvider>
       <View style={{ height: '100%' }}>
         <RouterBehaviors />
-        <GlobalKeys />
-        <CommandBar />
-        <ContextMenu />
-        <TourAutoOffer />
-        <Tour />
+        {!isAstroBudget && (
+          <>
+            <GlobalKeys />
+            <CommandBar />
+            <ContextMenu />
+            <TourAutoOffer />
+            <Tour />
+          </>
+        )}
         <View
           style={{
             flexDirection: 'row',
@@ -247,216 +260,223 @@ export function FinancesApp() {
                   <BankSyncStatus />
                   {isNarrowWidth && <MobilePageHeaderSlot />}
 
-                  <Routes>
-                    <Route
-                      path="/"
-                      element={<Navigate to="/budget" replace />}
-                    />
-
-                    <Route path="/reports/*" element={<Reports />} />
-
-                    <Route
-                      path="/budget"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Budget" />
-                        </ErrorBoundary>
-                      }
-                    />
-
-                    <Route
-                      path="/schedules"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Schedules" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/schedules/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported>
-                            <NarrowAlternate name="ScheduleEdit" />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
-                    />
-
-                    <Route
-                      path="/payees"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Payees" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/payees/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported>
-                            <NarrowAlternate name="PayeeEdit" />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/rules"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Rules" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/rules/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="RuleEdit" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/bank-sync"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="BankSync" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/bank-sync/account/:accountId/edit"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported redirectTo="/bank-sync">
-                            <MobileBankSyncAccountEditPage />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route path="/tags" element={<ManageTagsPage />} />
-                    <Route path="/settings" element={<Settings />} />
-
-                    <Route
-                      path="/gocardless/link"
-                      element={
-                        <NarrowNotSupported>
-                          <WideComponent name="GoCardlessLink" />
-                        </NarrowNotSupported>
-                      }
-                    />
-
-                    <Route
-                      path="/enablebanking/auth_callback"
-                      element={<EnableBankingCallback />}
-                    />
-
-                    <Route
-                      path="/accounts"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Accounts" />
-                        </ErrorBoundary>
-                      }
-                    />
-
-                    <Route
-                      path="/accounts/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Account" />
-                        </ErrorBoundary>
-                      }
-                    />
-
-                    <Route
-                      path="/transactions/:transactionId"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported>
-                            <TransactionEdit />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
-                    />
-
-                    <Route
-                      path="/categories/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Category" />
-                        </ErrorBoundary>
-                      }
-                    />
-                    {multiuserEnabled && (
+                  {isAstroBudget &&
+                  !/^\/(?:budget\/?$|accounts(?:\/[^/]+)?\/?$|$)/.test(
+                    location.pathname,
+                  ) ? (
+                    <PageUnavailable />
+                  ) : (
+                    <Routes>
                       <Route
-                        path="/user-directory"
+                        path="/"
+                        element={<Navigate to="/budget" replace />}
+                      />
+
+                      <Route path="/reports/*" element={<Reports />} />
+
+                      <Route
+                        path="/budget"
                         element={
-                          <ProtectedRoute
-                            permission={Permissions.ADMINISTRATOR}
-                            element={<UserDirectoryPage />}
-                          />
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Budget" />
+                          </ErrorBoundary>
                         }
                       />
-                    )}
-                    {multiuserEnabled && (
+
                       <Route
-                        path="/user-access"
+                        path="/schedules"
                         element={
-                          <ProtectedRoute
-                            permission={Permissions.ADMINISTRATOR}
-                            validateOwner
-                            element={<UserAccessPage />}
-                          />
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Schedules" />
+                          </ErrorBoundary>
                         }
                       />
-                    )}
-                    {/* redirect all other traffic to the budget page */}
-                    <Route
-                      path="/*"
-                      element={<Navigate to="/budget" replace />}
-                    />
-                  </Routes>
+                      <Route
+                        path="/schedules/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <WideNotSupported>
+                              <NarrowAlternate name="ScheduleEdit" />
+                            </WideNotSupported>
+                          </ErrorBoundary>
+                        }
+                      />
+
+                      <Route
+                        path="/payees"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Payees" />
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route
+                        path="/payees/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <WideNotSupported>
+                              <NarrowAlternate name="PayeeEdit" />
+                            </WideNotSupported>
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route
+                        path="/rules"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Rules" />
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route
+                        path="/rules/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="RuleEdit" />
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route
+                        path="/bank-sync"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="BankSync" />
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route
+                        path="/bank-sync/account/:accountId/edit"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <WideNotSupported redirectTo="/bank-sync">
+                              <MobileBankSyncAccountEditPage />
+                            </WideNotSupported>
+                          </ErrorBoundary>
+                        }
+                      />
+                      <Route path="/tags" element={<ManageTagsPage />} />
+                      <Route path="/settings" element={<Settings />} />
+
+                      <Route
+                        path="/gocardless/link"
+                        element={
+                          <NarrowNotSupported>
+                            <WideComponent name="GoCardlessLink" />
+                          </NarrowNotSupported>
+                        }
+                      />
+
+                      <Route
+                        path="/enablebanking/auth_callback"
+                        element={<EnableBankingCallback />}
+                      />
+
+                      <Route
+                        path="/accounts"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Accounts" />
+                          </ErrorBoundary>
+                        }
+                      />
+
+                      <Route
+                        path="/accounts/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Account" />
+                          </ErrorBoundary>
+                        }
+                      />
+
+                      <Route
+                        path="/transactions/:transactionId"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <WideNotSupported>
+                              <TransactionEdit />
+                            </WideNotSupported>
+                          </ErrorBoundary>
+                        }
+                      />
+
+                      <Route
+                        path="/categories/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Category" />
+                          </ErrorBoundary>
+                        }
+                      />
+                      {multiuserEnabled && (
+                        <Route
+                          path="/user-directory"
+                          element={
+                            <ProtectedRoute
+                              permission={Permissions.ADMINISTRATOR}
+                              element={<UserDirectoryPage />}
+                            />
+                          }
+                        />
+                      )}
+                      {multiuserEnabled && (
+                        <Route
+                          path="/user-access"
+                          element={
+                            <ProtectedRoute
+                              permission={Permissions.ADMINISTRATOR}
+                              validateOwner
+                              element={<UserAccessPage />}
+                            />
+                          }
+                        />
+                      )}
+                      {/* redirect all other traffic to the budget page */}
+                      <Route
+                        path="/*"
+                        element={<Navigate to="/budget" replace />}
+                      />
+                    </Routes>
+                  )}
                 </View>
 
                 <Routes>

@@ -16,6 +16,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 
 import { setAppState, sync } from '#app/appSlice';
+import { isAstroBudget } from '#astro-budget-mode';
 import {
   closeBudget,
   createBudget,
@@ -32,7 +33,7 @@ import { useOnVisible } from '#hooks/useOnVisible';
 import { SpreadsheetProvider } from '#hooks/useSpreadsheet';
 import { setI18NextLanguage } from '#i18n';
 import { addNotification } from '#notifications/notificationsSlice';
-import { loadGlobalPrefs } from '#prefs/prefsSlice';
+import { loadGlobalPrefs, setPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector, useStore } from '#redux';
 import {
   CustomThemeStyle,
@@ -60,6 +61,7 @@ function AppInner() {
   const { showBoundary: showErrorBoundary } = useErrorBoundary();
   const dispatch = useDispatch();
   const userData = useSelector(state => state.user.data);
+  const [astroReady, setAstroReady] = useState(false);
 
   useEffect(() => {
     setI18NextLanguage(null);
@@ -79,6 +81,17 @@ function AppInner() {
     };
 
     async function init() {
+      if (isAstroBudget) {
+        await initConnection();
+        const [global, synced] = await Promise.all([
+          send('load-global-prefs'),
+          send('preferences/get'),
+        ]);
+        dispatch(setPrefs({ local: { id: 'astro-d1' }, global, synced }));
+        setAstroReady(true);
+        return;
+      }
+
       await maybeUpdate();
       dispatch(
         setAppState({
@@ -176,6 +189,10 @@ function AppInner() {
     }
   }, [dispatch, t, userData?.tokenExpired]);
 
+  if (isAstroBudget) {
+    return astroReady ? <FinancesApp /> : null;
+  }
+
   return budgetId ? <FinancesApp /> : <ManagementApp />;
 }
 
@@ -200,10 +217,13 @@ export function App() {
   );
   const dispatch = useDispatch();
 
-  useOnVisible(async () => {
-    console.debug('triggering sync because of visibility change');
-    await dispatch(sync());
-  });
+  useOnVisible(
+    async () => {
+      console.debug('triggering sync because of visibility change');
+      await dispatch(sync());
+    },
+    { isEnabled: !isAstroBudget },
+  );
 
   useEffect(() => {
     function checkScrollbars() {
@@ -219,7 +239,7 @@ export function App() {
   const [theme] = useTheme();
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={isAstroBudget ? '/d1' : undefined}>
       <ExposeNavigate />
       <HotkeysProvider initiallyActiveScopes={['app']}>
         <SpreadsheetProvider>

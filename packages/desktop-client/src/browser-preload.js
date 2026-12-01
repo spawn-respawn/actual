@@ -5,6 +5,8 @@ import { registerSW } from 'virtual:pwa-register';
 // oxlint-disable-next-line typescript-paths/absolute-parent-import
 import packageJson from '../package.json';
 
+import { createAstroBudgetConnection } from './astro-budget-connection';
+import { isAstroBudget } from './astro-budget-mode';
 import { syncMutation } from './cloudflare-import';
 import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
 
@@ -42,28 +44,30 @@ const isOpenIdCallback = window.location.pathname
 // (packages/loot-core/src/platform/client/browser-preload). We only hand it
 // the desktop-specific inputs: the worker asset URL, a SharedWorker factory,
 // and the init payload.
-const worker = startBrowserBackend({
-  backendWorkerUrl,
-  initPayload: {
-    version: ACTUAL_VERSION,
-    isDev: IS_DEV,
-    publicUrl: import.meta.env.BASE_URL.slice(0, -1),
-    hash: import.meta.env.REACT_APP_BACKEND_WORKER_HASH,
-  },
-  createSharedWorker: () =>
-    new SharedBrowserServerWorker({ name: 'actual-backend' }),
-  forceDirectWorker:
-    Platform.isPlaywright ||
-    Platform.isIOS ||
-    Platform.isAndroid ||
-    isOpenIdCallback,
-});
+const worker = isAstroBudget
+  ? createAstroBudgetConnection()
+  : startBrowserBackend({
+      backendWorkerUrl,
+      initPayload: {
+        version: ACTUAL_VERSION,
+        isDev: IS_DEV,
+        publicUrl: import.meta.env.BASE_URL.slice(0, -1),
+        hash: import.meta.env.REACT_APP_BACKEND_WORKER_HASH,
+      },
+      createSharedWorker: () =>
+        new SharedBrowserServerWorker({ name: 'actual-backend' }),
+      forceDirectWorker:
+        Platform.isPlaywright ||
+        Platform.isIOS ||
+        Platform.isAndroid ||
+        isOpenIdCallback,
+    });
 
 // Ask the browser to exclude this origin's storage (the local budget database
 // in IndexedDB) from automatic eviction under storage pressure. Without this,
 // the browser is allowed to silently delete all local data, forcing a full
 // re-download of the budget and losing any changes not yet synced.
-if (navigator.storage?.persist) {
+if (!isAstroBudget && navigator.storage?.persist) {
   void navigator.storage
     .persist()
     .then(persisted => {
@@ -91,12 +95,13 @@ const isUpdateReadyForDownloadPromise = new Promise(resolve => {
 // In dev there is no SW to install, so applyAppUpdate() can't rely on the
 // SW lifecycle to swap the page — fall back to a plain reload so callers
 // don't hang on the never-resolving promise inside applyAppUpdate.
-const updateSW = IS_DEV
-  ? () => window.location.reload()
-  : registerSW({
-      immediate: true,
-      onNeedRefresh: markUpdateReadyForDownload,
-    });
+const updateSW =
+  IS_DEV || isAstroBudget
+    ? () => window.location.reload()
+    : registerSW({
+        immediate: true,
+        onNeedRefresh: markUpdateReadyForDownload,
+      });
 
 global.Actual = {
   IS_DEV,
@@ -233,7 +238,20 @@ global.Actual = {
   },
 
   openURLInBrowser: url => {
-    window.open(url, '_blank');
+    let target;
+    try {
+      target = new URL(url, window.location.origin);
+    } catch {
+      return;
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = target.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
   },
   openInFileManager: () => {
     // File manager not available in browser

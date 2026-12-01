@@ -17,6 +17,58 @@ React app and its existing assets, including on a direct visit to `/budget`.
 Requests under `/api/` still go to Astro. This is a local development mode:
 the original UI uses browser SQLite and does not read your imported D1 budget.
 
+## Develop the React SPA on Astro
+
+After applying the local migrations and building the browser bundle, run:
+
+```bash
+npm run start:astro-spa --workspace=@actual-app/cloudflare-server
+```
+
+Open http://127.0.0.1:4322/d1/budget. Astro watches server code. For React
+changes, run the browser build watcher in a second terminal and refresh after
+it finishes rebuilding:
+
+```bash
+npm run build:browser --workspace=@actual-app/web -- --watch
+```
+
+The browser watcher rebuilds the bundle; it does not run another HTTP server
+or provide React Fast Refresh.
+
+## Preview the built React SPA on Astro
+
+After building the browser app, run from the repository root:
+
+```bash
+npm run build:astro-spa --workspace=@actual-app/cloudflare-server
+npm exec --workspace=@actual-app/cloudflare-server -- astro preview
+```
+
+Open `/d1/budget` on the preview URL after applying the local D1 migrations
+below. Sign in with the owner token. The original desktop and mobile budget
+components use Astro's budget month, allocation, and envelope movement
+endpoints without starting browser SQLite. Use an imported budget or create
+categories in the Astro ledger first. The local-first demo at `/budget` is
+unchanged.
+
+This mode connects the budget grid, category and group creation and updates,
+and note editing. The original React registers at `/d1/accounts` and
+`/d1/accounts/:id` save ordinary transactions and account changes to D1.
+Existing split lines support note and category edits. Existing transfers support
+note, date, and amount edits; date and amount update both accounts. Creating or
+removing splits and transfers, reports, schedules, category reordering and deletion
+workflows, automated budgeting, and undo are not connected in the SPA.
+Do not use this preview for a production cutover.
+
+Use `build:astro` (without `-spa`) for the standalone D1 ledger instead.
+To run the SPA smoke test, set `ACTUAL_ASTRO_SPA_TEST_URL` and `E2E_START_URL`
+to the local preview URL, then run:
+
+```bash
+npm run playwright --workspace=@actual-app/web -- test cloudflare-astro-spa.e2e.test.ts
+```
+
 ## Run the Astro ledger locally (D1 only)
 
 Use the repo's Node version (24.18.1), or Node 22.23.4 or newer. From the
@@ -26,6 +78,9 @@ repository root:
 npm run migrations:local --workspace=@actual-app/cloudflare-server
 npm run start:astro --workspace=@actual-app/cloudflare-server
 ```
+
+If a running dev server reports a missing file under `node_modules/.vite/deps_ssr`,
+stop it and start it again. New Astro dev processes use isolated Vite caches.
 
 Open http://127.0.0.1:4322 and sign in with `development-token`. Astro uses the
 same local D1 as the importer. If you already imported a budget, no second

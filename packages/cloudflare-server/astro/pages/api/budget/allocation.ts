@@ -1,7 +1,11 @@
 import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
-import { ownerConfigured } from '#astro/owner-session';
+import {
+  ownerConfigured,
+  ownerDigest,
+  sessionCookie,
+} from '#astro/owner-session';
 import {
   parseAllocationEdit,
   setBudgetAllocation,
@@ -17,14 +21,19 @@ function json(body: unknown, status: number) {
   });
 }
 
-export const PUT: APIRoute = async ({ request }) => {
+export const PUT: APIRoute = async ({ request, cookies, url }) => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
   if (!ownerConfigured(bindings) || !DB || !SINGLE_USER_TOKEN) {
     return json({ error: 'server is not configured' }, 503);
   }
-  // The programmatic write endpoint never authenticates with ambient cookies.
   if (request.headers.get('Authorization') !== `Bearer ${SINGLE_USER_TOKEN}`) {
-    return json({ error: 'unauthorized' }, 401);
+    const session = cookies.get(sessionCookie)?.value;
+    if (!session || session !== (await ownerDigest(SINGLE_USER_TOKEN))) {
+      return json({ error: 'unauthorized' }, 401);
+    }
+    if (request.headers.get('Origin') !== url.origin) {
+      return json({ error: 'invalid request origin' }, 403);
+    }
   }
   const input = parseAllocationEdit(await request.json().catch(() => null));
   if (!input) {

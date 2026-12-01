@@ -281,6 +281,11 @@ export async function createLedgerAccount(
       VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM budget_accounts))
     `)
       .bind(id, name, Number(offBudget)),
+    db
+      .prepare(
+        "INSERT INTO budget_payees (id, name, transfer_acct) VALUES (?, '', ?)",
+      )
+      .bind(crypto.randomUUID(), id),
   ];
   if (openingBalance !== 0) {
     statements.push(

@@ -59,6 +59,13 @@ if (extra.length || (!isBudget && section !== 'accounts') ||
   return new Response('Not found', { status: 404 });
 }
 const month = isBudget && segment ? segment : currentMonth;
+const openReactBudget = import.meta.env.ACTUAL_ASTRO_SPA && isBudget && Astro.url.searchParams.get('open') === 'd1';
+const returnTo = Astro.url.searchParams.get('returnTo');
+const reactPath = returnTo && /^\/d1(?:\/[\w%.-]+)*\/?(?:\?[^\\\r\n]*)?$/.test(returnTo)
+  ? returnTo : '/d1/budget';
+if (openReactBudget && signedIn && Astro.request.method === 'GET') {
+  return Astro.redirect(reactPath, 303);
+}
 const selectedId = section === 'accounts' ? segment ?? null : null;
 const accountPath = accountsPath(selectedId);
 const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
@@ -124,7 +131,7 @@ if (!configured) {
     const token = form.get('token');
     if (typeof token === 'string' && await ownerDigest(token) === ownerSession && ownerSession) {
       Astro.cookies.set(sessionCookie, ownerSession, { ...cookieOptions, maxAge: 60 * 60 * 12 });
-      return Astro.redirect(currentPage, 303);
+      return Astro.redirect(openReactBudget ? reactPath : currentPage, 303);
     }
     Astro.response.status = 401;
     error = 'That token does not match. Try again.';

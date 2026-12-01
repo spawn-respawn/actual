@@ -26,6 +26,7 @@ import type {
   TransactionFilterEntity,
 } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import type { TableHandleRef } from '#components/table';
 import { isValidBoundaryDrop } from '#hooks/useDragDrop';
@@ -206,8 +207,8 @@ export function TransactionList({
 
         if (changes.diff.updated.length > 0) {
           const dateChanged = !!changes.diff.updated[0].date;
-          if (dateChanged) {
-            changes.diff.updated[0].sort_order = Date.now();
+          if (dateChanged || isAstroBudget) {
+            if (dateChanged) changes.diff.updated[0].sort_order = Date.now();
             await saveDiff(changes.diff, isLearnCategoriesEnabled);
             onRefetch();
           } else {
@@ -266,6 +267,7 @@ export function TransactionList({
       transaction: TransactionEntity,
       updatedFieldName: string | null = null,
     ) => {
+      if (isAstroBudget) return transaction;
       const afterRules = await send('rules-run', { transaction });
 
       // Show formula errors if any

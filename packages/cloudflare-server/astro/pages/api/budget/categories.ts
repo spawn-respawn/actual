@@ -1,11 +1,7 @@
 import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
-import {
-  ownerConfigured,
-  ownerDigest,
-  sessionCookie,
-} from '#astro/owner-session';
+import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
 import {
   changeBudgetCategory,
   parseCategoryChange,
@@ -22,7 +18,8 @@ function json(body: unknown, status = 200) {
   });
 }
 
-export const ALL: APIRoute = async ({ request, cookies }) => {
+export const ALL: APIRoute = async context => {
+  const { request } = context;
   if (request.method !== 'GET' && request.method !== 'POST') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });
   }
@@ -30,16 +27,12 @@ export const ALL: APIRoute = async ({ request, cookies }) => {
   if (!ownerConfigured(bindings) || !DB || !SINGLE_USER_TOKEN) {
     return json({ error: 'server is not configured' }, 503);
   }
-  const session = cookies.get(sessionCookie)?.value;
-  if (
-    request.headers.get('Authorization') !== `Bearer ${SINGLE_USER_TOKEN}` &&
-    !(
-      request.method === 'GET' &&
-      session &&
-      session === (await ownerDigest(SINGLE_USER_TOKEN))
-    )
-  ) {
-    return json({ error: 'unauthorized' }, 401);
+  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
+  if (status !== 200) {
+    return json(
+      { error: status === 401 ? 'unauthorized' : 'invalid request origin' },
+      status,
+    );
   }
   if (request.method === 'GET') {
     return json({ groups: await readBudgetCategories(DB) });

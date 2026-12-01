@@ -32,6 +32,7 @@ import { groupById } from '@actual-app/core/shared/util';
 import type { TransObjectLiteral } from '@actual-app/core/types/util';
 
 import { sync } from '#app/appSlice';
+import { isAstroBudget } from '#astro-budget-mode';
 import {
   useBudgetActions,
   useCreateCategoryGroupMutation,
@@ -604,7 +605,11 @@ export function BudgetPage() {
       <SheetNameProvider name={monthUtils.sheetForMonth(startMonth)}>
         <SyncRefresh
           onSync={async () => {
-            void dispatch(sync());
+            if (isAstroBudget) {
+              window.location.reload();
+            } else {
+              void dispatch(sync());
+            }
           }}
         >
           {({ onRefresh }) => (

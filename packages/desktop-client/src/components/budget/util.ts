@@ -16,6 +16,7 @@ import type {
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { t } from 'i18next';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import type { DropPosition } from '#components/sort';
 import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 
@@ -197,6 +198,10 @@ export async function prewarmAllMonths(
   bounds: { start: string; end: string },
   startMonth: string,
 ) {
+  if (isAstroBudget) {
+    await prewarmMonth(budgetType, spreadsheet, startMonth);
+    return;
+  }
   const numMonths = 3;
 
   bounds = getValidMonthBounds(

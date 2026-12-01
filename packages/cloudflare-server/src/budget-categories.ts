@@ -7,6 +7,14 @@ type CategoryChange =
       entity: Entity;
       name: string;
       groupId: string | null;
+      hidden?: boolean;
+    }
+  | {
+      operation: 'update';
+      entity: Entity;
+      id: string;
+      name: string;
+      hidden?: boolean;
     }
   | { operation: 'rename'; entity: Entity; id: string; name: string }
   | {
@@ -32,14 +40,26 @@ export function parseCategoryChange(value: unknown): CategoryChange | null {
     id,
     groupId,
     transferId,
+    hidden,
   } = value as Record<string, unknown>;
   if (entity !== 'category' && entity !== 'group') return null;
   const name = typeof rawName === 'string' ? rawName.trim() : '';
   if (operation === 'create' && name && name.length <= 100) {
     if (entity === 'group') return { operation, entity, name, groupId: null };
-    return isId(groupId) ? { operation, entity, name, groupId } : null;
+    return isId(groupId) &&
+      (hidden === undefined || typeof hidden === 'boolean')
+      ? { operation, entity, name, groupId, hidden }
+      : null;
   }
   if (!isId(id)) return null;
+  if (
+    operation === 'update' &&
+    name &&
+    name.length <= 100 &&
+    (hidden === undefined || typeof hidden === 'boolean')
+  ) {
+    return { operation, entity, id, name, hidden };
+  }
   if (operation === 'rename' && name && name.length <= 100) {
     return { operation, entity, id, name };
   }
@@ -112,10 +132,29 @@ function categoryStatement(db: D1Database, change: CategoryChange, id: string) {
             VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM budget_category_groups WHERE tombstone = 0 AND is_income = 0))`)
             .bind(id, change.name)
         : db
-            .prepare(`INSERT INTO budget_categories (id, name, category_group_id, is_income, sort_order)
-            SELECT ?1, ?2, g.id, g.is_income, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM budget_categories WHERE category_group_id = g.id AND tombstone = 0)
+            .prepare(`INSERT INTO budget_categories (id, name, category_group_id, is_income, hidden, sort_order)
+            SELECT ?1, ?2, g.id, g.is_income, ?4, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM budget_categories WHERE category_group_id = g.id AND tombstone = 0)
             FROM budget_category_groups g WHERE g.id = ?3 AND g.tombstone = 0`)
-            .bind(id, change.name, change.groupId);
+            .bind(
+              id,
+              change.name,
+              change.groupId,
+              Number(change.hidden ?? false),
+            );
+    case 'update':
+      return (
+        group
+          ? db.prepare(
+              'UPDATE budget_category_groups SET name = ?1, hidden = CASE WHEN is_income = 0 THEN COALESCE(?2, hidden) ELSE hidden END WHERE id = ?3 AND tombstone = 0',
+            )
+          : db.prepare(
+              'UPDATE budget_categories SET name = ?1, hidden = COALESCE(?2, hidden) WHERE id = ?3 AND tombstone = 0',
+            )
+      ).bind(
+        change.name,
+        change.hidden === undefined ? null : Number(change.hidden),
+        id,
+      );
     case 'rename':
       return (
         group

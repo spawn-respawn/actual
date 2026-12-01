@@ -43,10 +43,11 @@ async function handleRequest(
   request: Request,
   env: Env,
   pathname: string,
+  browserRegister: boolean,
 ): Promise<Response> {
   if (pathname !== '/health') {
     if (pathname.startsWith('/budget/')) {
-      return handleBudgetRequest(request, env, pathname);
+      return handleBudgetRequest(request, env, pathname, browserRegister);
     }
     if (pathname === '/list-user-files') {
       return handleHostedFileList(request, env);
@@ -109,6 +110,7 @@ async function handleBudgetRequest(
   request: Request,
   env: Env,
   pathname: string,
+  browserRegister: boolean,
 ): Promise<Response> {
   if (!env.SINGLE_USER_TOKEN) {
     return Response.json(
@@ -215,7 +217,10 @@ async function handleBudgetRequest(
       pathname === '/budget/transactions/batch'
     ) {
       const changes = parseTransactionChanges(await request.json());
-      const applied = await repository.applyTransactionChanges(changes);
+      const applied = await repository.applyTransactionChanges(
+        changes,
+        browserRegister,
+      );
       return Response.json({
         applied,
         revision: await repository.getRevision(),
@@ -470,6 +475,7 @@ export async function serveHostedApi(
   request: Request,
   env: Partial<Env>,
   pathname?: string,
+  browserRegister = false,
 ): Promise<Response> {
   try {
     const route = pathname ?? new URL(request.url).pathname;
@@ -477,7 +483,7 @@ export async function serveHostedApi(
     if (!DB) throw new Error('Missing D1 binding');
     const config = loadRuntimeConfig(env);
     return applySecurityHeaders(
-      await handleRequest(request, { ...env, DB }, route),
+      await handleRequest(request, { ...env, DB }, route, browserRegister),
       config,
     );
   } catch {

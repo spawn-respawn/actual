@@ -19,8 +19,9 @@ import type { PreRenderedAsset } from 'rolldown';
 import { visualizer } from 'rollup-plugin-visualizer';
 /// <reference types="vitest" />
 import { build, defineConfig, loadEnv } from 'vite';
-import type { Plugin } from 'vite';
+import type { Plugin, UserConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import type { InlineConfig } from 'vitest/config';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Compile every workspace package that ships React components. Workspace
@@ -240,205 +241,209 @@ const pluginsServiceAssets = (): Plugin => ({
   },
 });
 
-export default defineConfig(async ({ mode, command }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const isVitest = process.env.VITEST === 'true';
-  const devHeaders = {
-    'Cross-Origin-Opener-Policy': 'same-origin',
-    'Cross-Origin-Embedder-Policy': 'require-corp',
-  };
+export default defineConfig(
+  async ({ mode, command }): Promise<UserConfig & { test: InlineConfig }> => {
+    const env = loadEnv(mode, process.cwd(), '');
+    const isVitest = process.env.VITEST === 'true';
+    const devHeaders = {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    };
 
-  // Keep API calls same-origin without making the Worker serve frontend assets.
-  const workerOrigin = env.CLOUDFLARE_DEV_ORIGIN;
-  const cloudflareProxy =
-    workerOrigin && mode === 'browser'
-      ? {
-          '^/(?:health|list-user-files)(?:\\?|$)': workerOrigin,
-          '/budget/': workerOrigin,
-        }
-      : undefined;
+    // Keep API calls same-origin without making the Worker serve frontend assets.
+    const workerOrigin = env.CLOUDFLARE_DEV_ORIGIN;
+    const cloudflareProxy =
+      workerOrigin && mode === 'browser'
+        ? {
+            '^/(?:health|list-user-files)(?:\\?|$)': workerOrigin,
+            '/budget/': workerOrigin,
+          }
+        : undefined;
 
-  // Forward Netlify env variables
-  if (process.env.REVIEW_ID) {
-    process.env.REACT_APP_REVIEW_ID = process.env.REVIEW_ID;
-    process.env.REACT_APP_BRANCH = process.env.BRANCH;
-  }
-
-  // Electron packaging (--mode=desktop) bundles loot-core directly, so skip
-  // all browser-only staging there.
-  if (mode !== 'desktop') {
-    if (command === 'build') {
-      const stageKcab = build({
-        configFile: lootCoreConfig,
-        mode: 'production',
-        root: lootCoreRoot,
-      }).then(async () => {
-        const hash = await extractWorkerHash();
-        await rm(publicKcabDir, { recursive: true, force: true });
-        await cp(lootCoreOutDir, publicKcabDir, { recursive: true });
-        return hash;
-      });
-      const [, , hash] = await Promise.all([
-        stagePublicData(),
-        stagePluginsService(),
-        stageKcab,
-      ]);
-      process.env.REACT_APP_BACKEND_WORKER_HASH = hash;
-    } else {
-      await stagePublicData();
-      process.env.REACT_APP_BACKEND_WORKER_HASH = 'dev';
+    // Forward Netlify env variables
+    if (process.env.REVIEW_ID) {
+      process.env.REACT_APP_REVIEW_ID = process.env.REVIEW_ID;
+      process.env.REACT_APP_BRANCH = process.env.BRANCH;
     }
-  }
 
-  const browserOpen = env.BROWSER_OPEN ? `//${env.BROWSER_OPEN}` : true;
+    // Electron packaging (--mode=desktop) bundles loot-core directly, so skip
+    // all browser-only staging there.
+    if (mode !== 'desktop') {
+      if (command === 'build') {
+        const stageKcab = build({
+          configFile: lootCoreConfig,
+          mode: 'production',
+          root: lootCoreRoot,
+        }).then(async () => {
+          const hash = await extractWorkerHash();
+          await rm(publicKcabDir, { recursive: true, force: true });
+          await cp(lootCoreOutDir, publicKcabDir, { recursive: true });
+          return hash;
+        });
+        const [, , hash] = await Promise.all([
+          stagePublicData(),
+          stagePluginsService(),
+          stageKcab,
+        ]);
+        process.env.REACT_APP_BACKEND_WORKER_HASH = hash;
+      } else {
+        await stagePublicData();
+        process.env.REACT_APP_BACKEND_WORKER_HASH = 'dev';
+      }
+    }
 
-  return {
-    base: '/',
-    envPrefix: 'REACT_APP_',
-    build: {
-      minify: 'oxc',
-      target: 'es2022',
-      sourcemap: true,
-      outDir: mode === 'desktop' ? 'build-electron' : 'build',
-      assetsDir: 'static',
-      manifest: true,
-      assetsInlineLimit: 0,
-      chunkSizeWarningLimit: 1500,
-      rolldownOptions: {
-        output: {
-          // Users debug from raw stack traces, so compress and strip
-          // whitespace but never mangle identifiers (overrides the
-          // mangle: true that `minify: 'oxc'` implies).
-          minify: {
-            compress: true,
-            mangle: false,
-            codegen: true,
+    const browserOpen = env.BROWSER_OPEN ? `//${env.BROWSER_OPEN}` : true;
+
+    return {
+      base: '/',
+      envPrefix: 'REACT_APP_',
+      build: {
+        minify: 'oxc',
+        target: 'es2022',
+        sourcemap: true,
+        outDir: mode === 'desktop' ? 'build-electron' : 'build',
+        assetsDir: 'static',
+        manifest: true,
+        assetsInlineLimit: 0,
+        chunkSizeWarningLimit: 1500,
+        rolldownOptions: {
+          output: {
+            // Users debug from raw stack traces, so compress and strip
+            // whitespace but never mangle identifiers (overrides the
+            // mangle: true that `minify: 'oxc'` implies).
+            minify: {
+              compress: true,
+              mangle: false,
+              codegen: true,
+            },
+            assetFileNames: (assetInfo: PreRenderedAsset) => {
+              const info = assetInfo.name?.split('.') ?? [];
+              let extType = info[info.length - 1];
+              if (/png|jpe?g|svg|gif|tiff|bmp|ico/i.test(extType)) {
+                extType = 'img';
+              } else if (/woff|woff2/.test(extType)) {
+                extType = 'media';
+              }
+              return `static/${extType}/[name].[hash][extname]`;
+            },
+            chunkFileNames: 'static/js/[name].[hash].chunk.js',
+            entryFileNames: 'static/js/[name].[hash].js',
           },
-          assetFileNames: (assetInfo: PreRenderedAsset) => {
-            const info = assetInfo.name?.split('.') ?? [];
-            let extType = info[info.length - 1];
-            if (/png|jpe?g|svg|gif|tiff|bmp|ico/i.test(extType)) {
-              extType = 'img';
-            } else if (/woff|woff2/.test(extType)) {
-              extType = 'media';
-            }
-            return `static/${extType}/[name].[hash][extname]`;
-          },
-          chunkFileNames: 'static/js/[name].[hash].chunk.js',
-          entryFileNames: 'static/js/[name].[hash].js',
         },
       },
-    },
-    server: {
-      host: cloudflareProxy ? 'localhost' : true,
-      headers: devHeaders,
-      proxy: cloudflareProxy,
-      port: +env.PORT || 5173,
-      open: env.BROWSER
-        ? ['chrome', 'firefox', 'edge', 'browser', 'browserPrivate'].includes(
-            env.BROWSER,
-          )
-        : browserOpen,
-      watch: {
-        disableGlobbing: false,
+      server: {
+        host: cloudflareProxy ? 'localhost' : true,
+        headers: devHeaders,
+        proxy: cloudflareProxy,
+        port: +env.PORT || 5173,
+        open: env.BROWSER
+          ? ['chrome', 'firefox', 'edge', 'browser', 'browserPrivate'].includes(
+              env.BROWSER,
+            )
+          : browserOpen,
+        watch: {
+          disableGlobbing: false,
+        },
       },
-    },
-    resolve: {
-      // Shared workspace packages must use the same React instance as the app.
-      dedupe: ['react', 'react-dom'],
-      ...(mode !== 'browser' && {
-        conditions: ['electron-renderer', 'module', 'browser', 'default'],
-      }),
-      tsconfigPaths: true,
-    },
-    plugins: [
-      // electron (desktop) builds do not support PWA
-      mode === 'desktop'
-        ? undefined
-        : VitePWA({
-            registerType: 'prompt',
-            // TODO:  The plugin worker build is currently disabled due to issues with offline support. Fix this
-            // strategies: 'injectManifest',
-            // srcDir: 'service-worker',
-            // filename: 'plugin-sw.js',
-            // manifest: {
-            //   name: 'Actual',
-            //   short_name: 'Actual',
-            //   description: 'A local-first personal finance tool',
-            //   theme_color: '#5c3dbb',
-            //   background_color: '#5c3dbb',
-            //   display: 'standalone',
-            //   start_url: './',
-            // },
-            // injectManifest: {
-            //   maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10MB
-            //   swSrc: `service-worker/plugin-sw.js`,
-            // },
-            devOptions: {
-              // Disabled: caches stale assets across reloads in dev. Plugin
-              // code that explicitly needs a SW can register one itself.
-              enabled: false,
-              type: 'module',
-            },
-            workbox: {
-              globPatterns: [
-                '**/*.{js,css,html,txt,wasm,sql,sqlite,ico,png,woff2,webmanifest}',
-              ],
-              ignoreURLParametersMatching: [/^v$/],
-              navigateFallback: '/index.html',
-              maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10MB
-              navigateFallbackDenylist: [
-                /^\/account\/.*$/,
-                /^\/admin\/.*$/,
-                /^\/secret\/.*$/,
-                /^\/openid\/.*$/,
-                /^\/plugins\/.*$/,
-                /^\/kcab\/.*$/,
-                /^\/plugin-data\/.*$/,
-                /^\/enablebanking\/.*$/,
-              ],
-            },
-          }),
-      tailwindcss(),
-      injectShims(),
-      addWatchers(),
-      mode === 'desktop' || isVitest ? undefined : lootCoreBackend(),
-      mode === 'desktop' ? undefined : pluginsServiceAssets(),
-      react(),
-      babel({
-        include: [reactCompilerInclude],
-        // n.b. Must be a string to ensure plugin resolution order. See https://github.com/actualbudget/actual/pull/5853
-        presets: [reactCompilerPreset()],
-      }),
-      visualizer({
-        template: 'raw-data',
-        filename: 'build-stats/web-stats.json',
-      }),
-      !!env.HTTPS && basicSsl(),
-    ],
-    test: {
-      include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
-      environment: 'jsdom',
-      globals: true,
-      setupFiles: './src/setupTests.ts',
-      testTimeout: 10000,
-      onConsoleLog(_log: string, type: 'stdout' | 'stderr'): boolean | void {
-        // print only console.error
-        return type === 'stderr';
+      resolve: {
+        // Shared workspace packages must use the same React instance as the app.
+        dedupe: ['react', 'react-dom'],
+        ...(mode !== 'browser' && {
+          conditions: ['electron-renderer', 'module', 'browser', 'default'],
+        }),
+        tsconfigPaths: true,
       },
-      maxWorkers: 2,
-      reporters: process.env.CI
-        ? [
-            'default',
-            [
-              'junit',
-              {
-                outputFile: './test-results/junit.xml',
-                suiteName: 'desktop-client',
+      plugins: [
+        // electron (desktop) builds do not support PWA
+        mode === 'desktop'
+          ? undefined
+          : VitePWA({
+              registerType: 'prompt',
+              // TODO:  The plugin worker build is currently disabled due to issues with offline support. Fix this
+              // strategies: 'injectManifest',
+              // srcDir: 'service-worker',
+              // filename: 'plugin-sw.js',
+              // manifest: {
+              //   name: 'Actual',
+              //   short_name: 'Actual',
+              //   description: 'A local-first personal finance tool',
+              //   theme_color: '#5c3dbb',
+              //   background_color: '#5c3dbb',
+              //   display: 'standalone',
+              //   start_url: './',
+              // },
+              // injectManifest: {
+              //   maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10MB
+              //   swSrc: `service-worker/plugin-sw.js`,
+              // },
+              devOptions: {
+                // Disabled: caches stale assets across reloads in dev. Plugin
+                // code that explicitly needs a SW can register one itself.
+                enabled: false,
+                type: 'module',
               },
-            ],
-          ]
-        : ['default'],
-    },
-  };
-});
+              workbox: {
+                globPatterns: [
+                  '**/*.{js,css,html,txt,wasm,sql,sqlite,ico,png,woff2,webmanifest}',
+                ],
+                ignoreURLParametersMatching: [/^v$/],
+                navigateFallback: '/index.html',
+                maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10MB
+                navigateFallbackDenylist: [
+                  /^\/d1(?:\/|$)/,
+                  /^\/budget\/\d{4}-\d{2}(?:\/|$)/,
+                  /^\/account\/.*$/,
+                  /^\/admin\/.*$/,
+                  /^\/secret\/.*$/,
+                  /^\/openid\/.*$/,
+                  /^\/plugins\/.*$/,
+                  /^\/kcab\/.*$/,
+                  /^\/plugin-data\/.*$/,
+                  /^\/enablebanking\/.*$/,
+                ],
+              },
+            }),
+        tailwindcss(),
+        injectShims(),
+        addWatchers(),
+        mode === 'desktop' || isVitest ? undefined : lootCoreBackend(),
+        mode === 'desktop' ? undefined : pluginsServiceAssets(),
+        react(),
+        babel({
+          include: [reactCompilerInclude],
+          // n.b. Must be a string to ensure plugin resolution order. See https://github.com/actualbudget/actual/pull/5853
+          presets: [reactCompilerPreset()],
+        }),
+        visualizer({
+          template: 'raw-data',
+          filename: 'build-stats/web-stats.json',
+        }),
+        !!env.HTTPS && basicSsl(),
+      ],
+      test: {
+        include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
+        environment: 'jsdom',
+        globals: true,
+        setupFiles: './src/setupTests.ts',
+        testTimeout: 10000,
+        onConsoleLog(_log: string, type: 'stdout' | 'stderr'): boolean | void {
+          // print only console.error
+          return type === 'stderr';
+        },
+        maxWorkers: 2,
+        reporters: process.env.CI
+          ? [
+              'default',
+              [
+                'junit',
+                {
+                  outputFile: './test-results/junit.xml',
+                  suiteName: 'desktop-client',
+                },
+              ],
+            ]
+          : ['default'],
+      },
+    };
+  },
+);

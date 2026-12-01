@@ -1,3 +1,5 @@
+import type { APIContext } from 'astro';
+
 import type { bindings } from './bindings';
 
 export const sessionCookie = 'actual-d1-owner';
@@ -8,6 +10,23 @@ export function ownerConfigured(env: typeof bindings) {
     env.SINGLE_USER_TOKEN &&
     (env.ENVIRONMENT === 'development' || env.SINGLE_USER_TOKEN.length >= 32),
   );
+}
+
+export async function authorizeOwner(
+  { request, cookies, url }: Pick<APIContext, 'request' | 'cookies' | 'url'>,
+  token: string,
+) {
+  if (request.headers.get('Authorization') === `Bearer ${token}`) return 200;
+  if (cookies.get(sessionCookie)?.value !== (await ownerDigest(token))) {
+    return 401;
+  }
+  if (
+    request.method !== 'GET' &&
+    request.headers.get('Origin') !== url.origin
+  ) {
+    return 403;
+  }
+  return 200;
 }
 
 export async function ownerDigest(token: string) {
