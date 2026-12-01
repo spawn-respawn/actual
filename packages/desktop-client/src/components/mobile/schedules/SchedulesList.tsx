@@ -20,8 +20,8 @@ type SchedulesListProps = {
   schedules: readonly ScheduleEntity[];
   isLoading: boolean;
   statuses: Map<ScheduleEntity['id'], ScheduleStatusType>;
-  onSchedulePress: (schedule: ScheduleEntity) => void;
-  onScheduleDelete: (schedule: ScheduleEntity) => void;
+  onSchedulePress?: (schedule: ScheduleEntity) => void;
+  onScheduleDelete?: (schedule: ScheduleEntity) => void;
   hasCompletedSchedules?: boolean;
   showCompleted?: boolean;
   onShowCompleted?: () => void;
@@ -79,7 +79,11 @@ export function SchedulesList({
             paddingRight: 10,
           }}
         >
-          {t('No schedules found. Create your first schedule to get started!')}
+          {onSchedulePress
+            ? t(
+                'No schedules found. Create your first schedule to get started!',
+              )
+            : t('No schedules found.')}
         </Text>
       </View>
     );
@@ -125,8 +129,8 @@ export function SchedulesList({
               <SchedulesListItem
                 value={item}
                 status={statuses.get(item.id) || 'scheduled'}
-                onAction={() => onSchedulePress(item)}
-                onDelete={() => onScheduleDelete(item)}
+                onAction={onSchedulePress && (() => onSchedulePress(item))}
+                onDelete={onScheduleDelete && (() => onScheduleDelete(item))}
               />
             )
           }

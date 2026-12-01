@@ -54,6 +54,7 @@ type HeaderProps = {
   children?: ReactNode;
   inlineContent?: ReactNode;
   // no separate category filter; use main filters instead
+  hideFilters?: boolean;
   filterExclude?: string[];
   filterInclude?: string[];
 } & (
@@ -98,6 +99,7 @@ export function Header({
   granularities,
   children,
   inlineContent,
+  hideFilters,
   filterExclude,
   filterInclude,
 }: HeaderProps) {
@@ -286,7 +288,7 @@ export function Header({
               onChangeDates(newStart, newEnd, 'static')
             }
           />
-          {filters && (
+          {!hideFilters && filters && (
             <FilterButton
               compact={isNarrowWidth}
               onApply={onApply}
@@ -312,7 +314,7 @@ export function Header({
         )}
       </View>
 
-      {filters && filters.length > 0 && (
+      {!hideFilters && filters && filters.length > 0 && (
         <View style={{ marginTop: 5 }}>
           <AppliedFilters
             conditions={filters}

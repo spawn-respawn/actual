@@ -10,6 +10,7 @@ import type { Locale } from 'date-fns';
 import * as d from 'date-fns';
 import { t } from 'i18next';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { FinancialText } from '#components/FinancialText';
 import { indexCashFlow, runAll } from '#components/reports/util';
 import type { FormatType } from '#hooks/useFormat';
@@ -89,6 +90,19 @@ export function cashFlowByDate(
     spreadsheet: ReturnType<typeof useSpreadsheet>,
     setData: (data: ReturnType<typeof recalculate>) => void,
   ) => {
+    if (isAstroBudget) {
+      const params = new URLSearchParams({
+        start,
+        end: fixedEnd,
+        unit: isConcise ? 'month' : 'day',
+      });
+      const response = await fetch(`/api/budget/report-cash-flow?${params}`);
+      if (!response.ok) throw new Error('Could not load cash flow');
+      const { data }: { data: Parameters<typeof recalculate>[0] } =
+        await response.json();
+      setData(recalculate(data, start, fixedEnd, isConcise, locale, format));
+      return;
+    }
     const { filters } = await send('make-filters-from-conditions', {
       conditions: conditions.filter(cond => !cond.customName),
     });

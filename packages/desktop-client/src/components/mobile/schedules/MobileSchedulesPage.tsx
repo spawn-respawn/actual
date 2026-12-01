@@ -12,9 +12,11 @@ import { q } from '@actual-app/core/shared/query';
 import { getScheduledAmount } from '@actual-app/core/shared/schedules';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { Search } from '#components/common/Search';
 import { MobilePageHeader, Page } from '#components/Page';
 import { useAccounts } from '#hooks/useAccounts';
+import { useAstroSchedules } from '#hooks/useAstroSchedules';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
 import { useNavigate } from '#hooks/useNavigate';
@@ -38,11 +40,17 @@ export function MobileSchedulesPage() {
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
 
   const schedulesQuery = useMemo(() => q('schedules').select('*'), []);
-  const {
-    isLoading: isSchedulesLoading,
-    schedules,
-    statuses,
-  } = useSchedules({ query: schedulesQuery });
+  const local = useSchedules({
+    query: isAstroBudget ? undefined : schedulesQuery,
+  });
+  const hosted = useAstroSchedules(isAstroBudget);
+  const isSchedulesLoading = isAstroBudget ? hosted.isPending : local.isLoading;
+  const schedules = isAstroBudget
+    ? (hosted.data?.schedules ?? [])
+    : local.schedules;
+  const statuses = isAstroBudget
+    ? (hosted.data?.statuses ?? new Map())
+    : local.statuses;
 
   const { data: payees = [] } = usePayees();
   const { data: accounts = [] } = useAccounts();

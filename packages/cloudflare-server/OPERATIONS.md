@@ -56,8 +56,18 @@ This mode connects the budget grid, category and group creation and updates,
 and note editing. The original React registers at `/d1/accounts` and
 `/d1/accounts/:id` save ordinary transactions and account changes to D1.
 Existing split lines support note and category edits. Existing transfers support
-note, date, and amount edits; date and amount update both accounts. Creating or
-removing splits and transfers, reports, schedules, category reordering and deletion
+note, date, and amount edits; date and amount update both accounts. Net Worth and
+Cash Flow reports read D1 balances and transactions. Custom report definitions,
+saved filters, and dashboard pages and widget layouts can be read and changed in
+D1; report widgets that use unsupported transaction calculations are not yet
+available. Schedules can be created, edited, completed, and deleted from the
+original desktop and mobile UI. Eligible one-time transactions can be posted
+manually; schedules marked for automatic posting are posted when the schedule
+list is loaded. Simple daily, weekly, monthly, and yearly recurrence advances
+after a post. Complex recurrence patterns and missed-occurrence catch-up are not
+supported. Do not use this preview for a production cutover.
+
+Creating or removing splits and transfers, category reordering and deletion
 workflows, automated budgeting, and undo are not connected in the SPA.
 Do not use this preview for a production cutover.
 
@@ -66,8 +76,12 @@ To run the SPA smoke test, set `ACTUAL_ASTRO_SPA_TEST_URL` and `E2E_START_URL`
 to the local preview URL, then run:
 
 ```bash
-npm run playwright --workspace=@actual-app/web -- test cloudflare-astro-spa.e2e.test.ts
+npm run playwright --workspace=@actual-app/web -- test cloudflare-astro-spa.e2e.test.ts --workers=1
 ```
+
+To cover the Schedules import flow, run just the schedule test with
+`ACTUAL_ASTRO_SCHEDULE_IMPORT_TEST=1` and `-g 'imported D1 schedules'`.
+This test replaces the budget, so only point it at a disposable local database.
 
 ## Run the Astro ledger locally (D1 only)
 

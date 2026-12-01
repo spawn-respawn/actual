@@ -9,9 +9,14 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { q } from '@actual-app/core/shared/query';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { Search } from '#components/common/Search';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import { Page } from '#components/Page';
+import {
+  useAstroScheduleAction,
+  useAstroSchedules,
+} from '#hooks/useAstroSchedules';
 import { useSchedules } from '#hooks/useSchedules';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
@@ -80,11 +85,27 @@ export function Schedules() {
   );
 
   const schedulesQuery = useMemo(() => q('schedules').select('*'), []);
-  const {
-    isLoading: isSchedulesLoading,
-    schedules,
-    statuses,
-  } = useSchedules({ query: schedulesQuery });
+  const local = useSchedules({
+    query: isAstroBudget ? undefined : schedulesQuery,
+  });
+  const hosted = useAstroSchedules(isAstroBudget);
+  const hostedAction = useAstroScheduleAction();
+  function onHostedAction(action: ScheduleItemAction, id: string) {
+    if (
+      action === 'complete' ||
+      action === 'delete' ||
+      action === 'post-transaction'
+    ) {
+      hostedAction.mutate({ id, action });
+    }
+  }
+  const isSchedulesLoading = isAstroBudget ? hosted.isPending : local.isLoading;
+  const schedules = isAstroBudget
+    ? (hosted.data?.schedules ?? [])
+    : local.schedules;
+  const statuses = isAstroBudget
+    ? (hosted.data?.statuses ?? new Map())
+    : local.statuses;
 
   return (
     <ErrorBoundary FallbackComponent={FeatureErrorFallback}>
@@ -111,16 +132,28 @@ export function Schedules() {
           </View>
         </View>
 
-        <SchedulesTable
-          isLoading={isSchedulesLoading}
-          schedules={schedules}
-          filter={filter}
-          statuses={statuses}
-          allowCompleted
-          onSelect={onEdit}
-          onAction={onAction}
-          style={{ backgroundColor: theme.tableBackground }}
-        />
+        {isAstroBudget && hostedAction.isError && (
+          <View role="alert">
+            <Trans>Could not update schedule</Trans>
+          </View>
+        )}
+        {isAstroBudget && hosted.isError ? (
+          <View role="alert">
+            <Trans>Could not load schedules</Trans>
+          </View>
+        ) : (
+          <SchedulesTable
+            isLoading={isSchedulesLoading}
+            schedules={schedules}
+            filter={filter}
+            statuses={statuses}
+            allowCompleted
+            {...(isAstroBudget
+              ? { onSelect: onEdit, onAction: onHostedAction }
+              : { onSelect: onEdit, onAction })}
+            style={{ backgroundColor: theme.tableBackground }}
+          />
+        )}
 
         <View
           style={{
@@ -130,20 +163,18 @@ export function Schedules() {
             flexShrink: 0,
           }}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: '1em',
-            }}
-          >
-            <Button onPress={onDiscover}>
-              <Trans>Find schedules</Trans>
-            </Button>
-            <Button onPress={onChangeUpcomingLength}>
-              <Trans>Change upcoming length</Trans>
-            </Button>
-          </View>
+          {!isAstroBudget && (
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: '1em' }}
+            >
+              <Button onPress={onDiscover}>
+                <Trans>Find schedules</Trans>
+              </Button>
+              <Button onPress={onChangeUpcomingLength}>
+                <Trans>Change upcoming length</Trans>
+              </Button>
+            </View>
+          )}
           <Button variant="primary" onPress={onAdd}>
             <Trans>Add new schedule</Trans>
           </Button>

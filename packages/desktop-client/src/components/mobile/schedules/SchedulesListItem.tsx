@@ -21,7 +21,7 @@ import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
 
 type SchedulesListItemProps = {
-  onDelete: () => void;
+  onDelete?: () => void;
   status: ScheduleStatusType;
 } & WithRequired<GridListItemProps<ScheduleEntity>, 'value'>;
 
@@ -51,16 +51,18 @@ export function SchedulesListItem({
       textValue={schedule.name || t('Unnamed schedule')}
       style={{ ...styles.mobileListItem, padding: '8px 16px', ...style }}
       actions={
-        <Button
-          variant="bare"
-          onPress={onDelete}
-          style={{
-            color: theme.errorText,
-            width: '100%',
-          }}
-        >
-          <Trans>Delete</Trans>
-        </Button>
+        onDelete && (
+          <Button
+            variant="bare"
+            onPress={onDelete}
+            style={{
+              color: theme.errorText,
+              width: '100%',
+            }}
+          >
+            <Trans>Delete</Trans>
+          </Button>
+        )
       }
       {...props}
     >

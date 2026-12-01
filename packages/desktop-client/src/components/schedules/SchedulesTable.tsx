@@ -16,6 +16,7 @@ import { getScheduledAmount } from '@actual-app/core/shared/schedules';
 import type { ScheduleStatuses } from '@actual-app/core/shared/schedules';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { Cell, Field, Row, Table, TableHeader } from '#components/table';
@@ -33,7 +34,7 @@ type SchedulesTableProps = {
   statuses: ScheduleStatuses;
   filter: string;
   allowCompleted: boolean;
-  onSelect: (id: ScheduleEntity['id']) => void;
+  onSelect?: (id: ScheduleEntity['id']) => void;
   style: CSSProperties;
   tableStyle?: CSSProperties;
 } & (
@@ -172,11 +173,23 @@ function ScheduleRow({
       ? [
           {
             name: 'post-transaction',
+            hidden:
+              isAstroBudget &&
+              (schedule.completed ||
+                status === 'paid' ||
+                !schedule._account ||
+                typeof schedule._date !== 'string' ||
+                !schedule._date ||
+                typeof schedule._amount !== 'number' ||
+                schedule._actions.some(
+                  action => action.op !== 'link-schedule',
+                )),
             text: t('Post transaction'),
             onClick: () => onAction('post-transaction', schedule.id),
           },
           {
             name: 'post-transaction-today',
+            hidden: isAstroBudget,
             text: t('Post transaction today'),
             onClick: () => onAction('post-transaction-today', schedule.id),
           },
@@ -184,13 +197,13 @@ function ScheduleRow({
             name: 'restart',
             text: t('Restart'),
             onClick: () => onAction('restart', schedule.id),
-            hidden: status !== 'completed',
+            hidden: isAstroBudget || status !== 'completed',
           },
           {
             name: 'skip',
             text: t('Skip next scheduled date'),
             onClick: () => onAction('skip', schedule.id),
-            hidden: status === 'completed',
+            hidden: isAstroBudget || status === 'completed',
           },
           {
             name: 'complete',
@@ -212,9 +225,9 @@ function ScheduleRow({
       ref={rowRef}
       height={ROW_HEIGHT}
       inset={15}
-      onClick={() => onSelect(schedule.id)}
+      onClick={onSelect && (() => onSelect(schedule.id))}
       style={{
-        cursor: 'pointer',
+        cursor: onSelect ? 'pointer' : undefined,
         backgroundColor: theme.tableBackground,
         color: theme.tableText,
         ':hover': { backgroundColor: theme.tableRowBackgroundHover },

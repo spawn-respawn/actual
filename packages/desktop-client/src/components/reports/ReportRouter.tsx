@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { Route, Routes, useLocation } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 
@@ -40,7 +41,16 @@ export function ReportRouter() {
 
   return (
     <Routes>
-      <Route path="/" element={<ReportsDashboardRouter />} />
+      <Route
+        path="/"
+        element={
+          isAstroBudget ? (
+            <Navigate to="/reports/net-worth" replace />
+          ) : (
+            <ReportsDashboardRouter />
+          )
+        }
+      />
       <Route path="/:dashboardId" element={<ReportsDashboardRouter />} />
       <Route
         path="/net-worth"

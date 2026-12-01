@@ -19,6 +19,7 @@ import type {
 } from '@actual-app/core/types/models';
 import * as d from 'date-fns';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { EditablePageHeaderTitle } from '#components/EditablePageHeaderTitle';
 import { FinancialText } from '#components/FinancialText';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
@@ -51,12 +52,12 @@ export const defaultTimeFrame = {
 
 export function CashFlow() {
   const params = useParams();
-  const { data: widget, isPending } = useDashboardWidget<CashFlowWidget>({
+  const { data: widget, isLoading } = useDashboardWidget<CashFlowWidget>({
     id: params.id,
     type: 'cash-flow-card',
   });
 
-  if (isPending) {
+  if (isLoading) {
     return <LoadingIndicator />;
   }
 
@@ -287,6 +288,7 @@ function CashFlowInner({ widget }: CashFlowInnerProps) {
         firstDayOfWeekIdx={firstDayOfWeekIdx}
         granularities={['month', 'day']}
         mode={mode}
+        hideFilters={isAstroBudget}
         show1Month
         onChangeDates={onChangeDates}
         onApply={onApplyFilter}
@@ -300,6 +302,11 @@ function CashFlowInner({ widget }: CashFlowInnerProps) {
           {showBalance ? t('Hide balance') : t('Show balance')}
         </Button>
 
+        {isAstroBudget && (
+          <Button onPress={() => navigate('/reports/net-worth')}>
+            <Trans>Net Worth</Trans>
+          </Button>
+        )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>
             <Trans>Save widget</Trans>
@@ -330,7 +337,10 @@ function CashFlowInner({ widget }: CashFlowInnerProps) {
               </Block>
             }
             right={
-              <FinancialText style={{ fontWeight: 600 }}>
+              <FinancialText
+                data-testid="cash-flow-income"
+                style={{ fontWeight: 600 }}
+              >
                 <PrivacyFilter>
                   {format(totalIncome, 'financial')}
                 </PrivacyFilter>

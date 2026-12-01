@@ -22,6 +22,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import type { NetWorthWidget, TimeFrame } from '@actual-app/core/types/models';
 import * as d from 'date-fns';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { EditablePageHeaderTitle } from '#components/EditablePageHeaderTitle';
 import { FinancialText } from '#components/FinancialText';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
@@ -335,6 +336,7 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
         onDeleteFilter={onDeleteFilter}
         conditionsOp={conditionsOp}
         onConditionsOpChange={onConditionsOpChange}
+        hideFilters={isAstroBudget}
         inlineContent={
           <>
             <IntervalSelector interval={interval} onChange={setInterval} />
@@ -342,6 +344,11 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
           </>
         }
       >
+        {isAstroBudget && (
+          <Button onPress={() => navigate('/reports/cash-flow')}>
+            <Trans>Cash Flow</Trans>
+          </Button>
+        )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>
             <Trans>Save widget</Trans>
@@ -368,7 +375,7 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
             style={{ ...styles.largeText, fontWeight: 400, marginBottom: 5 }}
           >
             <PrivacyFilter>
-              <FinancialText>
+              <FinancialText data-testid="net-worth-total">
                 {format(data.netWorth, 'financial')}
               </FinancialText>
             </PrivacyFilter>

@@ -64,7 +64,8 @@ test('creates a D1 account and edits a transaction in the original React registe
   const name = `Checking ${randomUUID()}`;
   await page.goto('/d1/budget');
   await page.getByLabel('Owner token').fill('development-token');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('Owner token').press('Enter');
+  await expect(page).toHaveURL(/\/d1\/budget$/);
   await new Navigation(page).createAccount({
     name,
     balance: 12.34,
@@ -136,10 +137,15 @@ test('renames, closes and reopens a D1 account after reloads', async ({
   await expect(account.accountName).toHaveText(renamed);
 
   await account.clickCloseAccount();
+  const closed = page.waitForResponse(
+    response =>
+      response.url().endsWith('/api/budget/entities/batch') && response.ok(),
+  );
   await page
     .getByTestId('close-account-modal')
     .getByRole('button', { name: 'Close Account', exact: true })
     .click();
+  await closed;
   await expect(page.getByTestId('close-account-modal')).not.toBeVisible();
   await page.goto(register);
   await expect(account.accountName).toHaveText(`Closed: ${renamed}`);
@@ -279,6 +285,200 @@ test('edits a split line and both sides of a transfer in the React register', as
     '25.00',
   );
   await expect(account.accountBalance).toHaveText('25.00');
+});
+
+test('shows imported D1 schedules in the original React schedule list', async ({
+  page,
+  request,
+}) => {
+  test.skip(
+    !astroUrl || process.env.ACTUAL_ASTRO_SCHEDULE_IMPORT_TEST !== '1',
+    'Schedule fixture replaces the budget; use only with a disposable D1 database',
+  );
+  const headers = { Authorization: 'Bearer development-token' };
+  const importId = randomUUID();
+  const id = randomUUID();
+  const rule = randomUUID();
+  const name = `Imported schedule ${id}`;
+  const nextDate = 20990120;
+  const account = randomUUID();
+  const postedId = randomUUID();
+  const postedRule = randomUUID();
+  const tables = {
+    accounts: [
+      {
+        id: account,
+        name: 'Schedule checking',
+        accountId: null,
+        balanceCurrent: null,
+        balanceAvailable: null,
+        balanceLimit: null,
+        mask: null,
+        officialName: null,
+        type: null,
+        subtype: null,
+        bank: null,
+        sortOrder: 0,
+      },
+    ],
+    schedules: [
+      { id, name, rule, completed: 0 },
+      {
+        id: postedId,
+        name: 'One-time payment',
+        rule: postedRule,
+        completed: 0,
+      },
+    ],
+    rules: [
+      {
+        id: rule,
+        conditions: JSON.stringify([
+          { field: 'date', op: 'is', value: '2099-01-20' },
+          { field: 'amount', op: 'is', value: -1925 },
+        ]),
+        actions: '[]',
+      },
+      {
+        id: postedRule,
+        conditions: JSON.stringify([
+          { field: 'date', op: 'is', value: '2099-01-20' },
+          { field: 'account', op: 'is', value: account },
+          { field: 'amount', op: 'is', value: -1925 },
+        ]),
+        actions: JSON.stringify([{ op: 'link-schedule', value: postedId }]),
+      },
+    ],
+    schedules_next_date: [
+      {
+        id: randomUUID(),
+        schedule_id: id,
+        local_next_date: nextDate,
+        base_next_date: nextDate,
+        local_next_date_ts: 1,
+        base_next_date_ts: 1,
+      },
+      {
+        id: randomUUID(),
+        schedule_id: postedId,
+        local_next_date: nextDate,
+        base_next_date: nextDate,
+        local_next_date_ts: 1,
+        base_next_date_ts: 1,
+      },
+    ],
+  };
+  for (const [table, rows] of Object.entries(tables)) {
+    const staged = await request.post('/api/budget/import', {
+      headers,
+      data: { importId, table, rows, replace: table === 'accounts' },
+    });
+    expect(staged.ok(), await staged.text()).toBe(true);
+  }
+  const committed = await request.post('/api/budget/import/commit', {
+    headers,
+    data: { importId },
+  });
+  expect(committed.ok(), await committed.text()).toBe(true);
+  await page.goto('/d1/schedules');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const createdScheduleId = randomUUID();
+  const createdScheduleName = `D1 schedule ${createdScheduleId}`;
+  const createSchedule = await request.patch('/api/budget/schedules', {
+    headers,
+    data: {
+      id: createdScheduleId,
+      name: createdScheduleName,
+      conditions: [
+        { field: 'date', op: 'is', value: '2099-01-21' },
+        { field: 'account', op: 'is', value: account },
+        { field: 'amount', op: 'is', value: -2500 },
+      ],
+    },
+  });
+  expect(createSchedule.ok(), await createSchedule.text()).toBe(true);
+  const editSchedule = await request.patch('/api/budget/schedules', {
+    headers,
+    data: {
+      id: createdScheduleId,
+      name: `${createdScheduleName} edited`,
+      conditions: [
+        { field: 'date', op: 'is', value: '2099-01-21' },
+        { field: 'account', op: 'is', value: account },
+        { field: 'amount', op: 'is', value: -2600 },
+      ],
+    },
+  });
+  expect(editSchedule.ok(), await editSchedule.text()).toBe(true);
+  await page.reload();
+  await expect(
+    page
+      .getByTestId('row')
+      .filter({ hasText: `${createdScheduleName} edited` }),
+  ).toBeVisible();
+  const row = page.getByTestId('row').filter({ hasText: name });
+  await expect(row).toContainText('19.25');
+  await expect(row).toContainText('01/20/2099');
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Complete', { exact: true }).click();
+  await expect(row).not.toBeVisible();
+  await page.reload();
+  await page.getByText('Show completed schedules').click();
+  await expect(row).toContainText('19.25');
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Delete', { exact: true }).click();
+  await expect(row).not.toBeVisible();
+  await page.reload();
+  const payment = page
+    .getByTestId('row')
+    .filter({ hasText: 'One-time payment' });
+  await payment.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Post transaction', { exact: true }).click();
+  await expect(payment).not.toBeVisible();
+  await page.goto(`/d1/accounts/${account}`);
+  await expect(new AccountPage(page).accountBalance).toHaveText('-19.25');
+  await page.reload();
+  await expect(new AccountPage(page).transactionTableRow).toHaveCount(1);
+});
+
+test('shows the D1 account balances in the original Net Worth report', async ({
+  page,
+}) => {
+  test.skip(
+    !astroUrl,
+    'Set ACTUAL_ASTRO_SPA_TEST_URL to an isolated Astro SPA preview',
+  );
+  await page.goto('/d1/reports');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const total = page.getByTestId('net-worth-total');
+  await expect(total).toBeVisible();
+  const number = (value: string) => Number(value.replace(/[^\d.-]/g, ''));
+  const before = number(await total.innerText());
+  await page.getByRole('button', { name: 'Cash Flow', exact: true }).click();
+  const cashFlowIncome = page.getByTestId('cash-flow-income');
+  await expect(cashFlowIncome).toBeVisible();
+  const incomeBefore = number(await cashFlowIncome.innerText());
+  const account = await new Navigation(page).createAccount({
+    name: `Net Worth ${randomUUID()}`,
+    balance: 0,
+    offBudget: false,
+  });
+  await account.createSingleTransaction({
+    credit: '73.42',
+    notes: 'Report income',
+  });
+  await expect(account.accountBalance).toHaveText('73.42');
+  await page.goto('/d1/reports');
+  await expect(page).toHaveURL(/\/d1\/reports\/net-worth$/);
+  await expect
+    .poll(async () => Number((await total.innerText()).replace(/[^\d.-]/g, '')))
+    .toBeCloseTo(before + 73.42);
+  await page.getByRole('button', { name: 'Cash Flow', exact: true }).click();
+  await expect
+    .poll(async () => number(await cashFlowIncome.innerText()))
+    .toBeCloseTo(incomeBefore + 73.42);
 });
 
 test('saves allocations and notes from the original Actual grid directly to D1', async ({

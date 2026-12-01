@@ -2,6 +2,7 @@ import {
   currentMonth as getCurrentMonth,
   sheetForMonth,
 } from '@actual-app/core/shared/months';
+import { extractScheduleConds } from '@actual-app/core/shared/schedules';
 import { amountToInteger } from '@actual-app/core/shared/util';
 import type {
   CategoryGroupEntity,
@@ -186,7 +187,7 @@ export function createAstroBudgetConnection() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    const result = await response.json();
+    const result = response.status === 204 ? null : await response.json();
     if (result?.handled === false) return result;
     if (tables.includes('transactions') || tables.includes('accounts')) {
       const cells = await Promise.allSettled(
@@ -353,6 +354,13 @@ export function createAstroBudgetConnection() {
         }
         return { added: [], updated: [], deleted: [] };
       }
+      case 'get-earliest-transaction':
+      case 'get-latest-transaction': {
+        const unit =
+          name === 'get-earliest-transaction' ? 'earliest' : 'latest';
+        const response = await budgetRequest(`report-balances?unit=${unit}`);
+        return (await response.json()).data;
+      }
       case 'get-server-url':
       case 'subscribe-get-user':
         return null;
@@ -472,6 +480,117 @@ export function createAstroBudgetConnection() {
           amount: Math.abs(amount),
         });
       }
+      case 'filter-create':
+      case 'filter-update':
+      case 'filter-delete': {
+        const action =
+          name === 'filter-create'
+            ? 'create'
+            : name === 'filter-update'
+              ? 'update'
+              : 'delete';
+        return write('filters', 'POST', { action, filter: args });
+      }
+      case 'dashboard-create':
+      case 'dashboard-delete':
+      case 'dashboard-rename':
+      case 'dashboard-update':
+      case 'dashboard-update-widget':
+      case 'dashboard-reset':
+      case 'dashboard-add-widget':
+      case 'dashboard-remove-widget':
+      case 'dashboard-copy-widget': {
+        const actionMap: Record<string, string> = {
+          'dashboard-create': 'create-page',
+          'dashboard-delete': 'delete-page',
+          'dashboard-rename': 'rename-page',
+          'dashboard-update': 'update-widgets',
+          'dashboard-update-widget': 'update-widget',
+          'dashboard-reset': 'reset-page',
+          'dashboard-add-widget': 'add-widget',
+          'dashboard-remove-widget': 'remove-widget',
+          'dashboard-copy-widget': 'copy-widget',
+        };
+        const body =
+          name === 'dashboard-create'
+            ? { name: args.name }
+            : name === 'dashboard-delete' ||
+                name === 'dashboard-reset' ||
+                name === 'dashboard-remove-widget'
+              ? { id: args }
+              : name === 'dashboard-rename'
+                ? args
+                : name === 'dashboard-update'
+                  ? { widgets: args }
+                  : name === 'dashboard-update-widget' ||
+                      name === 'dashboard-add-widget'
+                    ? { widget: args }
+                    : args;
+        return write('dashboard', 'POST', { action: actionMap[name], ...body });
+      }
+      case 'report/get': {
+        const response = await fetch('/api/budget/reports');
+        if (!response.ok) throw new Error('Could not load custom reports');
+        return ((await response.json()) as { data: unknown[] }).data;
+      }
+      case 'report/create':
+      case 'report/update':
+      case 'report/delete': {
+        const action =
+          name === 'report/create'
+            ? 'create'
+            : name === 'report/update'
+              ? 'update'
+              : 'delete';
+        const report = action === 'delete' ? args : args;
+        return write('reports', 'POST', { action, report });
+      }
+      case 'schedule/create':
+      case 'schedule/update': {
+        const schedule = args.schedule;
+        if (!schedule || typeof schedule !== 'object' || !('id' in schedule)) {
+          throw new Error('Invalid schedule');
+        }
+        const scheduleData = schedule as Record<string, unknown>;
+        if (name === 'schedule/update' && !Array.isArray(args.conditions)) {
+          if (scheduleData.completed === true) {
+            return write('schedules', 'PATCH', {
+              id: scheduleData.id,
+              action: 'complete',
+            });
+          }
+          if (args.resetNextDate === true) {
+            throw new Error('Resetting a schedule is not supported');
+          }
+          throw new Error(
+            'Schedule conditions are required to edit a D1 schedule',
+          );
+        }
+        const response = await fetch('/api/budget/schedules', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...scheduleData,
+            conditions: args.conditions,
+          }),
+        });
+        if (!response.ok) throw new Error('Could not save schedule');
+        const result = (await response.json()) as { id: string };
+        window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+        return result.id;
+      }
+      case 'schedule/delete': {
+        const result = await write('schedules', 'PATCH', {
+          id: args.id,
+          action: 'delete',
+        });
+        window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+        return result;
+      }
+      case 'schedule/skip-next-date':
+        throw new Error(
+          'Skipping schedule occurrences is not supported in D1 mode',
+        );
       // Non-persistent feature queries used by the existing budget grid.
       case 'create-query': {
         const query = args.query;
@@ -491,11 +610,134 @@ export function createAstroBudgetConnection() {
         return null;
       case 'query': {
         if (args.table === 'transactions') return runRegisterQuery(args);
-        if (
-          args.table === 'schedules' ||
-          args.table === 'transaction_filters'
-        ) {
-          return { data: [], dependencies: [] };
+        if (args.table === 'custom_reports') {
+          const response = await fetch('/api/budget/reports');
+          if (!response.ok) throw new Error('Could not load custom reports');
+          const result = (await response.json()) as { data: unknown[] };
+          return { ...result, dependencies: ['custom_reports'] };
+        }
+        if (args.table === 'dashboard' || args.table === 'dashboard_pages') {
+          const response = await fetch(
+            `/api/budget/dashboard?table=${args.table}`,
+          );
+          if (!response.ok) throw new Error('Could not load dashboard data');
+          const result = (await response.json()) as { data: unknown[] };
+          return { ...result, dependencies: [args.table] };
+        }
+        if (args.table === 'schedules') {
+          const response = await fetch('/api/budget/schedules');
+          if (!response.ok) throw new Error('Could not load schedules');
+          const { data } = (await response.json()) as {
+            data: Array<{
+              id: string;
+              schedule: string;
+              rule: string;
+              next_date: number | null;
+              has_transaction: number;
+            }>;
+          };
+          let schedules: Array<Record<string, unknown>>;
+          try {
+            schedules = data.map(row => {
+              const saved = JSON.parse(row.schedule) as Record<string, unknown>;
+              const rule = JSON.parse(row.rule) as {
+                conditions?: string | unknown[];
+                actions?: string | unknown[];
+              };
+              const conditions =
+                typeof rule.conditions === 'string'
+                  ? (JSON.parse(rule.conditions) as never[])
+                  : ((rule.conditions ?? []) as never[]);
+              const actions =
+                typeof rule.actions === 'string'
+                  ? (JSON.parse(rule.actions) as never[])
+                  : ((rule.actions ?? []) as never[]);
+              const { payee, account, amount, date } = extractScheduleConds(
+                conditions as never,
+              );
+              return {
+                ...saved,
+                id: row.id,
+                tombstone: false,
+                rule: saved.rule ?? '',
+                next_date: row.next_date
+                  ? String(row.next_date).replace(
+                      /^(\\d{4})(\\d{2})(\\d{2})$/,
+                      '$1-$2-$3',
+                    )
+                  : '',
+                completed: Boolean(saved.completed),
+                posts_transaction: Boolean(saved.posts_transaction),
+                _payee: payee?.value ?? '',
+                _account: account?.value ?? '',
+                _amount: amount?.value ?? 0,
+                _amountOp: amount?.op ?? 'is',
+                _date: date?.value ?? '',
+                _conditions: conditions,
+                _actions: actions,
+                _has_transaction: Boolean(row.has_transaction),
+              };
+            });
+          } catch (cause) {
+            throw new Error('Could not parse D1 schedules', { cause });
+          }
+          const filters = Array.isArray(args.filterExpressions)
+            ? (args.filterExpressions as Array<Record<string, unknown>>)
+            : [];
+          for (const filter of filters) {
+            schedules = schedules.filter(schedule =>
+              Object.entries(filter).every(([field, value]) => {
+                if (field === '$and' && Array.isArray(value)) {
+                  return value.every(
+                    item =>
+                      item &&
+                      typeof item === 'object' &&
+                      Object.entries(item).every(
+                        ([key, expected]) =>
+                          (schedule as Record<string, unknown>)[key] ===
+                          expected,
+                      ),
+                  );
+                }
+                if (field === '$or' && Array.isArray(value)) {
+                  return value.some(
+                    item =>
+                      item &&
+                      typeof item === 'object' &&
+                      Object.entries(item).every(
+                        ([key, expected]) =>
+                          (schedule as Record<string, unknown>)[key] ===
+                          expected,
+                      ),
+                  );
+                }
+                return (schedule as Record<string, unknown>)[field] === value;
+              }),
+            );
+          }
+          const selectedFields = Array.isArray(args.select)
+            ? args.select.filter(
+                (field): field is string => typeof field === 'string',
+              )
+            : null;
+          if (selectedFields) {
+            schedules = schedules.map(
+              schedule =>
+                Object.fromEntries(
+                  selectedFields.map(field => [
+                    field,
+                    (schedule as Record<string, unknown>)[field],
+                  ]),
+                ) as typeof schedule,
+            );
+          }
+          return { data: schedules, dependencies: ['schedules'] };
+        }
+        if (args.table === 'transaction_filters') {
+          const response = await fetch('/api/budget/filters');
+          if (!response.ok) throw new Error('Could not load saved filters');
+          const result = (await response.json()) as { data: unknown[] };
+          return { ...result, dependencies: ['transaction_filters'] };
         }
         if (args.table !== 'notes') {
           throw new Error('Unsupported query in the D1 budget');

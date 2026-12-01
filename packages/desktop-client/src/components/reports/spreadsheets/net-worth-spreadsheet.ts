@@ -9,6 +9,7 @@ import * as d from 'date-fns';
 import type { Locale } from 'date-fns';
 import { keyBy } from 'es-toolkit';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { getIntervalFormat } from '#components/reports/ReportOptions';
 import type { FormatType } from '#hooks/useFormat';
 import type { useSpreadsheet } from '#hooks/useSpreadsheet';
@@ -18,6 +19,17 @@ type Balance = {
   date: string;
   amount: number;
 };
+
+async function readReportBalances<T>(
+  params: Record<string, string>,
+): Promise<T> {
+  const response = await fetch(
+    `/api/budget/report-balances?${new URLSearchParams(params)}`,
+  );
+  if (!response.ok) throw new Error('Could not load report balances');
+  const body: { data: T } = await response.json();
+  return body.data;
+}
 
 export function createSpreadsheet(
   start: string,
@@ -32,12 +44,14 @@ export function createSpreadsheet(
   dateFormat?: string,
 ) {
   return async (
-    spreadsheet: ReturnType<typeof useSpreadsheet>,
+    _spreadsheet: ReturnType<typeof useSpreadsheet>,
     setData: (data: ReturnType<typeof recalculate>) => void,
   ) => {
-    const { filters } = await send('make-filters-from-conditions', {
-      conditions: conditions.filter(cond => !cond.customName),
-    });
+    const { filters } = isAstroBudget
+      ? { filters: [] }
+      : await send('make-filters-from-conditions', {
+          conditions: conditions.filter(cond => !cond.customName),
+        });
     const conditionsOpKey = conditionsOp === 'or' ? '$or' : '$and';
 
     // Go back exactly one interval before the selected range start
@@ -97,49 +111,68 @@ export function createSpreadsheet(
 
     const data = await Promise.all(
       accounts.map(async acct => {
-        const [starting, balances]: [number, Balance[]] = await Promise.all([
-          aqlQuery(
-            q('transactions')
-              .filter({
-                [conditionsOpKey]: filters,
+        const [starting, balances]: [number, Balance[]] = isAstroBudget
+          ? await Promise.all([
+              readReportBalances<number>({
+                unit: 'opening',
                 account: acct.id,
-                date: { $lt: startDate },
-              })
-              .calculate({ $sum: '$amount' }),
-          ).then(({ data }) => data),
+                start: startDate,
+              }),
+              readReportBalances<Balance[]>({
+                unit:
+                  interval === 'Yearly'
+                    ? 'year'
+                    : interval === 'Monthly'
+                      ? 'month'
+                      : 'day',
+                account: acct.id,
+                start: startDate,
+                end: endDate,
+              }),
+            ])
+          : await Promise.all([
+              aqlQuery(
+                q('transactions')
+                  .filter({
+                    [conditionsOpKey]: filters,
+                    account: acct.id,
+                    date: { $lt: startDate },
+                  })
+                  .calculate({ $sum: '$amount' }),
+              ).then(({ data }) => data),
 
-          aqlQuery(
-            q('transactions')
-              .filter({
-                [conditionsOpKey]: filters,
-              })
-              .filter({
-                account: acct.id,
-                $and: [
-                  { date: { $gte: startDate } },
-                  { date: { $lte: endDate } },
-                ],
-              })
-              .groupBy(
-                interval === 'Yearly'
-                  ? { $year: '$date' }
-                  : interval === 'Daily' || interval === 'Weekly'
-                    ? 'date'
-                    : { $month: '$date' },
-              )
-              .select([
-                {
-                  date:
+              aqlQuery(
+                q('transactions')
+                  .filter({
+                    [conditionsOpKey]: filters,
+                  })
+                  .filter({
+                    account: acct.id,
+                    $and: [
+                      { date: { $gte: startDate } },
+                      { date: { $lte: endDate } },
+                    ],
+                  })
+                  .groupBy(
                     interval === 'Yearly'
                       ? { $year: '$date' }
                       : interval === 'Daily' || interval === 'Weekly'
                         ? 'date'
                         : { $month: '$date' },
-                },
-                { amount: { $sum: '$amount' } },
-              ]),
-          ).then(({ data }) => data),
-        ]);
+                  )
+                  .select([
+                    {
+                      date:
+                        interval === 'Yearly'
+                          ? { $year: '$date' }
+                          : interval === 'Daily' || interval === 'Weekly'
+                            ? 'date'
+                            : { $month: '$date' },
+                    },
+                    { amount: { $sum: '$amount' } },
+                  ]),
+              ).then(({ data }) => data),
+            ]);
 
         // For weekly intervals, transform dates to week format and properly aggregate
         let processedBalances: Record<string, Balance>;
