@@ -3,6 +3,7 @@ import {
   sheetForMonth,
 } from '@actual-app/core/shared/months';
 import { extractScheduleConds } from '@actual-app/core/shared/schedules';
+import { extractTagsForFilter } from '@actual-app/core/shared/tags';
 import { amountToInteger } from '@actual-app/core/shared/util';
 import type {
   CategoryGroupEntity,
@@ -12,6 +13,27 @@ import type { GlobalPrefs } from '@actual-app/core/types/prefs';
 
 import { groupRegisterRows, registerParams } from './astro-register-query';
 import { linkedEntryPatch, registerChanges } from './astro-register-write';
+
+const aqlTables = new Set([
+  'transactions',
+  'payees',
+  'accounts',
+  'account_groups',
+  'categories',
+  'category_groups',
+  'cleanup_groups',
+  'schedules',
+  'rules',
+  'notes',
+  'preferences',
+  'transaction_filters',
+  'custom_reports',
+  'reflect_budgets',
+  'zero_budgets',
+  'dashboard_pages',
+  'dashboard',
+  'payee_locations',
+]);
 
 type Amounts = { budgeted: number; balance: number; activity: number };
 type BudgetMonth = {
@@ -214,6 +236,110 @@ export function createAstroBudgetConnection() {
     return result;
   }
 
+  function rowMatchesFilters(
+    row: Record<string, unknown>,
+    expressions: unknown[],
+  ) {
+    function matchesExpression(value: unknown): boolean {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return false;
+      }
+      return Object.entries(value as Record<string, unknown>).every(
+        ([key, condition]) => {
+          if (key === '$and' || key === '$or') {
+            if (!Array.isArray(condition)) return false;
+            const matched = condition.map(matchesExpression);
+            return key === '$and'
+              ? matched.every(Boolean)
+              : matched.some(Boolean);
+          }
+          const actual = key
+            .split('.')
+            .reduce<unknown>(
+              (target, part) =>
+                target && typeof target === 'object'
+                  ? (target as Record<string, unknown>)[part]
+                  : undefined,
+              row,
+            );
+          if (
+            condition &&
+            typeof condition === 'object' &&
+            !Array.isArray(condition)
+          ) {
+            const filters = condition as Record<string, unknown>;
+            const transform = filters.$transform;
+            const comparable =
+              transform === '$lower' && typeof actual === 'string'
+                ? actual.toLowerCase()
+                : transform === '$neg' && typeof actual === 'number'
+                  ? -actual
+                  : actual;
+            return Object.entries(filters).every(([op, expected]) => {
+              if (op === '$transform') return true;
+              const normalizedExpected =
+                transform === '$lower' && typeof expected === 'string'
+                  ? expected.toLowerCase()
+                  : expected;
+              if (op === '$eq' || op === '$is') {
+                return comparable === normalizedExpected;
+              }
+              if (op === '$ne' || op === '$isNot') {
+                return comparable !== normalizedExpected;
+              }
+              if (op === '$oneof' || op === '$in') {
+                return (
+                  Array.isArray(normalizedExpected) &&
+                  normalizedExpected.includes(comparable)
+                );
+              }
+              if (op === '$like' || op === '$notlike') {
+                if (
+                  typeof comparable !== 'string' ||
+                  typeof normalizedExpected !== 'string'
+                ) {
+                  return false;
+                }
+                const escaped = normalizedExpected
+                  .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                  .replaceAll('%', '.*')
+                  .replaceAll('_', '.');
+                const matched = new RegExp(`^${escaped}$`, 'i').test(
+                  comparable,
+                );
+                return op === '$like' ? matched : !matched;
+              }
+              if (['$gt', '$gte', '$lt', '$lte'].includes(op)) {
+                if (
+                  typeof comparable === 'number' &&
+                  typeof normalizedExpected === 'number'
+                ) {
+                  if (op === '$gt') return comparable > normalizedExpected;
+                  if (op === '$gte') return comparable >= normalizedExpected;
+                  if (op === '$lt') return comparable < normalizedExpected;
+                  return comparable <= normalizedExpected;
+                }
+                if (
+                  typeof comparable === 'string' &&
+                  typeof normalizedExpected === 'string'
+                ) {
+                  if (op === '$gt') return comparable > normalizedExpected;
+                  if (op === '$gte') return comparable >= normalizedExpected;
+                  if (op === '$lt') return comparable < normalizedExpected;
+                  return comparable <= normalizedExpected;
+                }
+                return false;
+              }
+              return false;
+            });
+          }
+          return actual === condition;
+        },
+      );
+    }
+    return expressions.every(matchesExpression);
+  }
+
   async function readNote(id: unknown) {
     if (typeof id !== 'string') throw new Error('Missing note id');
     const response = await budgetRequest(`notes?id=${encodeURIComponent(id)}`);
@@ -222,8 +348,50 @@ export function createAstroBudgetConnection() {
   }
 
   const bindingQueries = new Map<string, Record<string, unknown>>();
+  async function runAqlQuery(query: Record<string, unknown>) {
+    const response = await fetch('/api/budget/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(
+        typeof error?.error === 'string'
+          ? error.error
+          : 'D1 report query failed',
+      );
+    }
+    return response.json() as Promise<{
+      data: unknown;
+      dependencies: string[];
+    }>;
+  }
+
   async function runRegisterQuery(query: Record<string, unknown>) {
-    const params = registerParams(query);
+    const grouped =
+      Array.isArray(query.groupExpressions) &&
+      query.groupExpressions.length > 0;
+    const tableOptions =
+      query.tableOptions && typeof query.tableOptions === 'object'
+        ? (query.tableOptions as Record<string, unknown>)
+        : {};
+    const nonInlineSplits =
+      tableOptions.splits != null && tableOptions.splits !== 'inline';
+    const selection = Array.isArray(query.selectExpressions)
+      ? query.selectExpressions
+      : [];
+    const projected =
+      selection.length > 0 &&
+      !(selection.length === 1 && selection[0] === '*') &&
+      query.calculation !== true;
+    if (grouped || projected || nonInlineSplits) return runAqlQuery(query);
+    let params: URLSearchParams;
+    try {
+      params = registerParams(query);
+    } catch {
+      return runAqlQuery(query);
+    }
     const response = await budgetRequest(`register?${params}`);
     const { data } = await response.json();
     return {
@@ -608,8 +776,370 @@ export function createAstroBudgetConnection() {
       }
       case 'app-focused':
         return null;
+      case 'make-filters-from-conditions': {
+        if (!Array.isArray(args.conditions)) {
+          throw new Error('Invalid report conditions');
+        }
+        const filters = args.conditions.flatMap(condition => {
+          if (!condition || typeof condition !== 'object') return [];
+          const item = condition as Record<string, unknown>;
+          let field = typeof item.field === 'string' ? item.field : '';
+          const op = typeof item.op === 'string' ? item.op : '';
+          let value = item.value;
+          if (field === 'category_group') field = 'category.group';
+          if (field === 'parent') field = 'is_parent';
+          if (field === 'transfer') field = 'transfer_id';
+          if (!field) return [];
+          if (field === 'transfer' && op === 'is') {
+            return [
+              value ? { transfer_id: { $ne: null } } : { transfer_id: null },
+            ];
+          }
+          if (value && typeof value === 'object' && !Array.isArray(value)) {
+            const data = value as Record<string, unknown>;
+            if ('value' in data) value = data.value;
+            else if ('date' in data) value = data.date;
+          }
+          const originalValue = item.value;
+          const period =
+            originalValue &&
+            typeof originalValue === 'object' &&
+            'type' in originalValue
+              ? (originalValue as Record<string, unknown>).type
+              : null;
+          if (op === 'onBudget') return [{ 'account.offbudget': false }];
+          if (op === 'offBudget') return [{ 'account.offbudget': true }];
+          if (
+            op === 'is' &&
+            field === 'date' &&
+            typeof value === 'string' &&
+            (period === 'month' || period === 'year')
+          ) {
+            const start =
+              period === 'month'
+                ? `${value.slice(0, 7)}-01`
+                : `${value.slice(0, 4)}-01-01`;
+            const startDate = new Date(`${start}T00:00:00Z`);
+            const endDate = new Date(startDate);
+            if (period === 'month') {
+              endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+            } else {
+              endDate.setUTCFullYear(endDate.getUTCFullYear() + 1);
+            }
+            endDate.setUTCDate(endDate.getUTCDate() - 1);
+            const iso = (date: Date) => date.toISOString().slice(0, 10);
+            return [
+              {
+                $and: [
+                  { date: { $gte: start } },
+                  { date: { $lte: iso(endDate) } },
+                ],
+              },
+            ];
+          }
+          if (
+            op === 'isapprox' &&
+            field === 'date' &&
+            typeof value === 'string'
+          ) {
+            const approximate = new Date(`${value}T00:00:00Z`);
+            const low = new Date(approximate);
+            const high = new Date(approximate);
+            low.setUTCDate(low.getUTCDate() - 2);
+            high.setUTCDate(high.getUTCDate() + 2);
+            return [
+              {
+                $and: [
+                  { date: { $gte: low.toISOString().slice(0, 10) } },
+                  { date: { $lte: high.toISOString().slice(0, 10) } },
+                ],
+              },
+            ];
+          }
+          const applyNumberFilter = (operator: string, number: unknown) => {
+            const options = item.options as Record<string, unknown> | undefined;
+            if (typeof number !== 'number') {
+              return { [field]: { [operator]: number } };
+            }
+            if (options?.outflow) {
+              return {
+                $and: [
+                  { amount: { $lt: 0 } },
+                  { [field]: { $transform: '$neg', [operator]: number } },
+                ],
+              };
+            }
+            if (options?.inflow) {
+              return {
+                $and: [
+                  { amount: { $gt: 0 } },
+                  { [field]: { [operator]: number } },
+                ],
+              };
+            }
+            return { [field]: { [operator]: number } };
+          };
+          if (
+            op === 'isapprox' &&
+            item.type === 'number' &&
+            typeof value === 'number'
+          ) {
+            const threshold = Math.round(Math.abs(value) * 0.075);
+            return [
+              {
+                $and: [
+                  applyNumberFilter('$gte', value - threshold),
+                  applyNumberFilter('$lte', value + threshold),
+                ],
+              },
+            ];
+          }
+          if (op === 'is' || op === 'true') {
+            if (op === 'is' && item.type === 'string' && value === '') {
+              return [
+                { $or: [{ [field]: { $eq: null } }, { [field]: { $eq: '' } }] },
+              ];
+            }
+            if (op === 'is' && item.type === 'number') {
+              return [applyNumberFilter('$eq', value)];
+            }
+            if (op === 'is' && item.type === 'string') {
+              return [
+                {
+                  [field]: {
+                    $transform: '$lower',
+                    $eq:
+                      typeof value === 'string' ? value.toLowerCase() : value,
+                  },
+                },
+              ];
+            }
+            return [{ [field]: op === 'true' ? true : value }];
+          }
+          if (op === 'false') return [{ [field]: false }];
+          if (op === 'isNot') {
+            if (item.type === 'number') {
+              return [applyNumberFilter('$ne', value)];
+            }
+            if (item.type === 'string') {
+              return [
+                {
+                  [field]: {
+                    $transform: '$lower',
+                    $ne:
+                      typeof value === 'string' ? value.toLowerCase() : value,
+                  },
+                },
+              ];
+            }
+            return [{ [field]: { $ne: value } }];
+          }
+          if (op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte') {
+            const operator = `$${op}`;
+            return [
+              item.type === 'number'
+                ? applyNumberFilter(operator, value)
+                : { [field]: { [operator]: value } },
+            ];
+          }
+          if (
+            op === 'isbetween' &&
+            value &&
+            typeof value === 'object' &&
+            'num1' in value &&
+            typeof value.num1 === 'number' &&
+            'num2' in value &&
+            typeof value.num2 === 'number'
+          ) {
+            const lower = Math.min(value.num1, value.num2);
+            const upper = Math.max(value.num1, value.num2);
+            return [
+              {
+                $and: [
+                  applyNumberFilter('$gte', lower),
+                  applyNumberFilter('$lte', upper),
+                ],
+              },
+            ];
+          }
+          if (op === 'matches' && typeof value === 'string') {
+            const matchField = item.type === 'id' ? `${field}.name` : field;
+            return [
+              {
+                [matchField]: {
+                  ...(item.type === 'string' ? { $transform: '$lower' } : {}),
+                  $regexp: value,
+                },
+              },
+            ];
+          }
+          if (op === 'hasTags' || op === 'hasAnyTag') {
+            const tags = extractTagsForFilter(
+              typeof value === 'string' ? value : '',
+            );
+            if (tags.length === 0) return [{ id: null }];
+            const expressions = tags.map(tag => {
+              const escaped = tag
+                .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                .replace(/\\\$/g, '[$]');
+              return { [field]: { $regexp: `(?<!#)${escaped}([\\s#]|$)` } };
+            });
+            return [
+              op === 'hasTags' ? { $and: expressions } : { $or: expressions },
+            ];
+          }
+          if (op === 'contains' && typeof value === 'string') {
+            return [
+              {
+                [field.includes('.') ||
+                ['category', 'payee', 'account'].includes(field)
+                  ? `${field}.name`
+                  : field]: {
+                  $transform: '$lower',
+                  $like: `%${value.toLowerCase()}%`,
+                },
+              },
+            ];
+          }
+          if (op === 'doesNotContain' && typeof value === 'string') {
+            return [
+              {
+                [field.includes('.') ||
+                ['category', 'payee', 'account'].includes(field)
+                  ? `${field}.name`
+                  : field]: {
+                  $transform: '$lower',
+                  $notlike: `%${value.toLowerCase()}%`,
+                },
+              },
+            ];
+          }
+          if (op === 'oneOf' && Array.isArray(value)) {
+            return value.length === 0
+              ? [{ id: null }]
+              : [
+                  {
+                    $or: value.map(entry => ({
+                      [field]:
+                        item.type === 'string' && typeof entry === 'string'
+                          ? { $transform: '$lower', $eq: entry.toLowerCase() }
+                          : { $eq: entry },
+                    })),
+                  },
+                ];
+          }
+          if (op === 'notOneOf' && Array.isArray(value)) {
+            return value.length === 0
+              ? [{ id: null }]
+              : [{ $and: value.map(entry => ({ [field]: { $ne: entry } })) }];
+          }
+          if (op === 'and' && Array.isArray(value)) return [{ $and: value }];
+          throw new Error(`Unsupported D1 report condition: ${op}`);
+        });
+        return { filters, errors: [] };
+      }
       case 'query': {
         if (args.table === 'transactions') return runRegisterQuery(args);
+        if (
+          typeof args.table === 'string' &&
+          aqlTables.has(args.table) &&
+          args.table !== 'schedules'
+        ) {
+          return runAqlQuery(args);
+        }
+        if (
+          args.table === 'account_groups' ||
+          args.table === 'zero_budgets' ||
+          args.table === 'reflect_budgets' ||
+          args.table === 'preferences' ||
+          args.table === 'created_budgets'
+        ) {
+          const response = await fetch('/api/budget/query', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: args }),
+          });
+          if (!response.ok) throw new Error('Could not load D1 report data');
+          const result = (await response.json()) as {
+            data: Array<Record<string, unknown>>;
+            dependencies: string[];
+          };
+          const filters = Array.isArray(args.filterExpressions)
+            ? args.filterExpressions
+            : [];
+          let data = result.data.filter(row => rowMatchesFilters(row, filters));
+          const selections = Array.isArray(args.selectExpressions)
+            ? args.selectExpressions
+            : [];
+          if (selections.length > 0 && !selections.includes('*')) {
+            const fields = selections.filter(
+              (field): field is string => typeof field === 'string',
+            );
+            if (fields.length > 0) {
+              data = data.map(row =>
+                Object.fromEntries(fields.map(field => [field, row[field]])),
+              );
+            }
+          }
+          return { data, dependencies: result.dependencies };
+        }
+        if (args.table === 'accounts' || args.table === 'payees') {
+          const response = await budgetRequest(`register?kind=${args.table}`);
+          const { data } = (await response.json()) as {
+            data: Array<Record<string, unknown>>;
+          };
+          return {
+            data: data.filter(row =>
+              rowMatchesFilters(
+                row,
+                Array.isArray(args.filterExpressions)
+                  ? args.filterExpressions
+                  : [],
+              ),
+            ),
+            dependencies: [args.table],
+          };
+        }
+        if (args.table === 'categories' || args.table === 'category_groups') {
+          const response = await budgetRequest('categories');
+          const { groups } = (await response.json()) as {
+            groups: Array<
+              Record<string, unknown> & {
+                categories?: Array<Record<string, unknown>>;
+              }
+            >;
+          };
+          const tableOptions =
+            args.tableOptions && typeof args.tableOptions === 'object'
+              ? (args.tableOptions as Record<string, unknown>)
+              : {};
+          const includeCategories = tableOptions.categories !== 'none';
+          const data =
+            args.table === 'category_groups'
+              ? groups.map(group => {
+                  if (includeCategories) return group;
+                  const { categories: _categories, ...basicGroup } = group;
+                  return basicGroup;
+                })
+              : groups.flatMap(group =>
+                  (group.categories ?? []).map(category => ({
+                    ...category,
+                    group: group.id,
+                    is_income: category.is_income ?? group.is_income,
+                  })),
+                );
+          return {
+            data: data.filter(row =>
+              rowMatchesFilters(
+                row,
+                Array.isArray(args.filterExpressions)
+                  ? args.filterExpressions
+                  : [],
+              ),
+            ),
+            dependencies: [args.table],
+          };
+        }
         if (args.table === 'custom_reports') {
           const response = await fetch('/api/budget/reports');
           if (!response.ok) throw new Error('Could not load custom reports');

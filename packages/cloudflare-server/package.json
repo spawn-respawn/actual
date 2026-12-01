@@ -29,6 +29,7 @@
     "typecheck": "tsgo -b && tsc-strict"
   },
   "dependencies": {
+    "@actual-app/core": "file:../loot-core",
     "csv-parse": "^7.0.1"
   },
   "devDependencies": {

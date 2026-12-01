@@ -261,7 +261,7 @@ export function FinancesApp() {
                   {isNarrowWidth && <MobilePageHeaderSlot />}
 
                   {isAstroBudget &&
-                  !/^\/(?:budget\/?$|accounts(?:\/[^/]+)?\/?$|reports(?:\/(?:net-worth|cash-flow))?\/?$|schedules\/?$|$)/.test(
+                  !/^\/(?:budget\/?$|accounts(?:\/[^/]+)?\/?$|reports(?:\/.*)?\/?$|schedules\/?$|$)/.test(
                     location.pathname,
                   ) ? (
                     <PageUnavailable />
