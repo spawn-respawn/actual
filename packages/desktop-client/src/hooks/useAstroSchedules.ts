@@ -11,6 +11,8 @@ import type {
 } from '@actual-app/core/types/models';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { clearAstroBudgetReads } from '#astro-budget-cache';
+
 import { useSyncedPref } from './useSyncedPref';
 
 type ScheduleRow = {
@@ -86,7 +88,10 @@ export function useAstroScheduleAction() {
       });
       if (!response.ok) throw new Error('Could not update schedule');
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: schedulesKey }),
+    onSuccess: () => {
+      clearAstroBudgetReads();
+      return client.invalidateQueries({ queryKey: schedulesKey });
+    },
   });
 }
 

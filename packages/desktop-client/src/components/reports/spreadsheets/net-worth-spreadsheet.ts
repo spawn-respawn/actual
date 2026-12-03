@@ -9,6 +9,7 @@ import * as d from 'date-fns';
 import type { Locale } from 'date-fns';
 import { keyBy } from 'es-toolkit';
 
+import { readAstroReport } from '#astro-budget-cache';
 import { isAstroBudget } from '#astro-budget-mode';
 import { getIntervalFormat } from '#components/reports/ReportOptions';
 import type { FormatType } from '#hooks/useFormat';
@@ -23,12 +24,9 @@ type Balance = {
 async function readReportBalances<T>(
   params: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(
+  return readAstroReport<T>(
     `/api/budget/report-balances?${new URLSearchParams(params)}`,
   );
-  if (!response.ok) throw new Error('Could not load report balances');
-  const body: { data: T } = await response.json();
-  return body.data;
 }
 
 export function createSpreadsheet(

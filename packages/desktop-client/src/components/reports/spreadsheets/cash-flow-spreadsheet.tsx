@@ -10,6 +10,7 @@ import type { Locale } from 'date-fns';
 import * as d from 'date-fns';
 import { t } from 'i18next';
 
+import { readAstroReport } from '#astro-budget-cache';
 import { isAstroBudget } from '#astro-budget-mode';
 import { FinancialText } from '#components/FinancialText';
 import { indexCashFlow, runAll } from '#components/reports/util';
@@ -96,10 +97,9 @@ export function cashFlowByDate(
         end: fixedEnd,
         unit: isConcise ? 'month' : 'day',
       });
-      const response = await fetch(`/api/budget/report-cash-flow?${params}`);
-      if (!response.ok) throw new Error('Could not load cash flow');
-      const { data }: { data: Parameters<typeof recalculate>[0] } =
-        await response.json();
+      const data = await readAstroReport<Parameters<typeof recalculate>[0]>(
+        `/api/budget/report-cash-flow?${params}`,
+      );
       setData(recalculate(data, start, fixedEnd, isConcise, locale, format));
       return;
     }

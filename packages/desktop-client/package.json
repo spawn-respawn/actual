@@ -27,6 +27,7 @@
     "#transactions": "./src/transactions/index.ts",
     "#undo": "./src/undo/index.ts",
     "#global-events": "./src/global-events.ts",
+    "#astro-budget-cache": "./src/astro-budget-cache.ts",
     "#astro-budget-mode": "./src/astro-budget-mode.ts",
     "#cloudflare-import": "./src/cloudflare-import.ts",
     "#enablebanking": "./src/enablebanking.ts",

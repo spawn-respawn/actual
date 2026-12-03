@@ -11,6 +11,10 @@ import type {
 } from '@actual-app/core/types/models';
 import type { GlobalPrefs } from '@actual-app/core/types/prefs';
 
+import {
+  clearAstroBudgetReads,
+  reuseAstroBudgetRead,
+} from './astro-budget-cache';
 import { groupRegisterRows, registerParams } from './astro-register-query';
 import { registerChanges } from './astro-register-write';
 
@@ -210,6 +214,7 @@ export function createAstroBudgetConnection() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
+    clearAstroBudgetReads();
     const result = response.status === 204 ? null : await response.json();
     if (result?.handled === false) return result;
     if (tables.includes('transactions') || tables.includes('accounts')) {
@@ -349,11 +354,16 @@ export function createAstroBudgetConnection() {
   }
 
   const bindingQueries = new Map<string, Record<string, unknown>>();
-  async function runAqlQuery(query: Record<string, unknown>) {
+  function runAqlQuery(query: Record<string, unknown>) {
+    const body = JSON.stringify({ query });
+    return reuseAstroBudgetRead(`aql:${body}`, () => fetchAqlQuery(body));
+  }
+
+  async function fetchAqlQuery(body: string) {
     const response = await fetch('/api/budget/query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
+      body,
     });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
@@ -398,12 +408,14 @@ export function createAstroBudgetConnection() {
     } catch {
       return runAqlQuery(query);
     }
-    const response = await budgetRequest(`register?${params}`);
-    const { data } = await response.json();
-    return {
-      data: Array.isArray(data) ? groupRegisterRows(data) : data,
-      dependencies: ['transactions'],
-    };
+    return reuseAstroBudgetRead(`register:${params}`, async () => {
+      const response = await budgetRequest(`register?${params}`);
+      const { data } = await response.json();
+      return {
+        data: Array.isArray(data) ? groupRegisterRows(data) : data,
+        dependencies: ['transactions'],
+      };
+    });
   }
 
   async function handle({ name, args = {} }: Command) {
@@ -1013,6 +1025,7 @@ export function createAstroBudgetConnection() {
           }),
         });
         if (!response.ok) throw new Error('Could not save schedule');
+        clearAstroBudgetReads();
         const result = (await response.json()) as { id: string };
         window.dispatchEvent(new Event('actual-d1-schedules-changed'));
         return result.id;
