@@ -1,4 +1,4 @@
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { access, appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,11 @@ import { defineConfig } from 'astro/config';
 
 import { spaDemo, spaDemoDirectory } from './astro/spa-demo.mjs';
 
+const wranglerConfig =
+  process.env.ACTUAL_ASTRO_WRANGLER_CONFIG ?? './wrangler.astro.jsonc';
+const hostedPreview =
+  wranglerConfig.endsWith('/wrangler.astro-preview.jsonc') ||
+  wranglerConfig === 'wrangler.astro-preview.jsonc';
 const serveSpaBuild = process.env.ACTUAL_ASTRO_SPA === '1';
 const showOriginalApp =
   process.env.ACTUAL_SPA_DEMO === '1' && process.argv.includes('dev');
@@ -62,6 +67,16 @@ export default defineConfig({
                 // The browser build targets static hosts too. Its catch-all
                 // _redirects would swallow API requests and missing assets here.
                 await rm(new URL('./_redirects', dir), { force: true });
+                if (hostedPreview) {
+                  await copyFile(
+                    new URL('./astro/retire-demo-worker.js', import.meta.url),
+                    new URL('./sw.js', dir),
+                  );
+                  await appendFile(
+                    new URL('./_headers', dir),
+                    '\n/sw.js\n  Cache-Control: no-store\n',
+                  );
+                }
               },
             },
           },
@@ -84,7 +99,7 @@ export default defineConfig({
     }),
   },
   adapter: cloudflare({
-    configPath: './wrangler.astro.jsonc',
+    configPath: wranglerConfig,
     imageService: 'passthrough',
     remoteBindings: false,
     inspectorPort: false,

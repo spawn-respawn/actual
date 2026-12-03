@@ -1,80 +1,129 @@
+import {
+  recurConfigToRSchedule,
+  RSchedule,
+} from '@actual-app/core/shared/schedule-recurrence';
+import type { RecurConfig } from '@actual-app/core/types/schedule-recurrence';
+
 import { parseLedgerDate } from './ledger-transfers';
+import { planScheduledSplits } from './schedule-splits';
 
 type ScheduleCondition = { field: string; op: string; value: unknown };
 
-function nextOccurrence(value: unknown, after = new Date()) {
+function ledgerDay(date: Date) {
+  return Number(date.toISOString().slice(0, 10).replaceAll('-', ''));
+}
+
+function nextOccurrence(value: unknown, onOrAfter: number): number | null {
   if (typeof value === 'string') return parseLedgerDate(value);
+  if (!value || typeof value !== 'object') return null;
+  const config = value as RecurConfig;
   if (
-    !value ||
-    typeof value !== 'object' ||
-    !('frequency' in value) ||
-    !('start' in value)
+    !['daily', 'weekly', 'monthly', 'yearly'].includes(config.frequency) ||
+    typeof config.start !== 'string' ||
+    !parseLedgerDate(config.start) ||
+    (config.interval != null &&
+      (!Number.isSafeInteger(config.interval) ||
+        config.interval < 1 ||
+        config.interval > 1000)) ||
+    (config.endMode === 'on_date' &&
+      (typeof config.endDate !== 'string' ||
+        !parseLedgerDate(config.endDate))) ||
+    (config.endMode === 'after_n_occurrences' &&
+      (!Number.isSafeInteger(config.endOccurrences) ||
+        !config.endOccurrences ||
+        config.endOccurrences < 1 ||
+        config.endOccurrences > 10000)) ||
+    (config.patterns != null &&
+      (!Array.isArray(config.patterns) ||
+        config.patterns.length > 64 ||
+        config.patterns.some(
+          pattern =>
+            !pattern ||
+            !['day', 'SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].includes(
+              pattern.type,
+            ) ||
+            !Number.isInteger(pattern.value) ||
+            pattern.value === 0 ||
+            Math.abs(pattern.value) > (pattern.type === 'day' ? 31 : 5),
+        ))) ||
+    (config.skipWeekend &&
+      !['before', 'after'].includes(config.weekendSolveMode ?? ''))
   ) {
     return null;
   }
-  const recur = value as {
-    frequency: string;
-    interval?: number;
-    start: string;
-    endDate?: string;
-    endMode?: string;
-    endOccurrences?: number;
-    skipWeekend?: boolean;
-    weekendSolveMode?: string;
-  };
-  const interval =
-    Number.isSafeInteger(recur.interval) && (recur.interval ?? 0) > 0
-      ? recur.interval!
-      : 1;
-  const start = new Date(`${recur.start}T00:00:00Z`);
-  if (Number.isNaN(start.getTime())) return null;
-  const current = new Date(start);
-  for (let attempt = 0; attempt < 10000 && current < after; attempt++) {
-    if (recur.frequency === 'daily') {
-      current.setUTCDate(current.getUTCDate() + interval);
-    } else if (recur.frequency === 'weekly') {
-      current.setUTCDate(current.getUTCDate() + 7 * interval);
-    } else if (recur.frequency === 'monthly') {
-      current.setUTCMonth(current.getUTCMonth() + interval);
-    } else if (recur.frequency === 'yearly') {
-      current.setUTCFullYear(current.getUTCFullYear() + interval);
-    } else {
-      return null;
+
+  const day = String(onOrAfter);
+  const start = new Date(
+    `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T00:00:00`,
+  );
+  if (config.skipWeekend) start.setDate(start.getDate() - 2);
+  try {
+    const recurrence = new RSchedule({
+      rrules: recurConfigToRSchedule(config),
+    });
+    for (const occurrence of recurrence
+      .occurrences({ start, take: 7 })
+      .toArray()) {
+      const date = new Date(occurrence.date);
+      const weekday = date.getDay();
+      if (config.skipWeekend && (weekday === 0 || weekday === 6)) {
+        date.setDate(
+          date.getDate() +
+            (config.weekendSolveMode === 'before'
+              ? weekday === 6
+                ? -1
+                : -2
+              : weekday === 6
+                ? 2
+                : 1),
+        );
+      }
+      const result =
+        date.getFullYear() * 10000 +
+        (date.getMonth() + 1) * 100 +
+        date.getDate();
+      if (result >= onOrAfter && result <= 99991231) return result;
     }
+  } catch {
+    return null;
   }
+  return null;
+}
+
+export function previewScheduleDates(
+  config: unknown,
+  count: unknown,
+  today = new Date(),
+) {
   if (
-    recur.endMode === 'on_date' &&
-    recur.endDate &&
-    current.toISOString().slice(0, 10) > recur.endDate
+    typeof count !== 'number' ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 12 ||
+    !config ||
+    typeof config !== 'object'
   ) {
     return null;
   }
-  if (
-    recur.endMode === 'after_n_occurrences' &&
-    current.getTime() !== start.getTime() &&
-    recur.endOccurrences === 1
-  ) {
-    return null;
+  const dates: string[] = [];
+  let day = ledgerDay(today);
+  for (let index = 0; index < count; index++) {
+    const next = nextOccurrence(config, day);
+    if (!next) break;
+    const iso = String(next).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+    dates.push(iso);
+    const following = new Date(`${iso}T00:00:00Z`);
+    following.setUTCDate(following.getUTCDate() + 1);
+    day = ledgerDay(following);
   }
-  if (recur.skipWeekend && [0, 6].includes(current.getUTCDay())) {
-    current.setUTCDate(
-      current.getUTCDate() +
-        (recur.weekendSolveMode === 'before'
-          ? current.getUTCDay() === 6
-            ? -1
-            : -2
-          : current.getUTCDay() === 6
-            ? 2
-            : 1),
-    );
-  }
-  return Number(current.toISOString().slice(0, 10).replaceAll('-', ''));
+  return dates;
 }
 
 export async function saveSchedule(
   db: D1Database,
   input: Record<string, unknown>,
   id?: string,
+  today = new Date(),
 ) {
   const conditions = input.conditions;
   if (
@@ -96,8 +145,11 @@ export async function saveSchedule(
     return null;
   }
   const dateCondition = parsed.find(condition => condition.field === 'date');
-  const nextDate = nextOccurrence(dateCondition?.value);
-  if (!nextDate) return null;
+  const initialDate = nextOccurrence(dateCondition?.value, ledgerDay(today));
+  const revision = await db
+    .prepare("SELECT revision FROM budget_revisions WHERE id = 'hosted-budget'")
+    .first<number>('revision');
+  if (revision === null) return null;
   const account = parsed.find(
     condition => condition.field === 'account' || condition.field === 'acct',
   )?.value;
@@ -126,17 +178,7 @@ export async function saveSchedule(
         .bind(id)
         .first<{ row_json: string }>()
     : null;
-  const ruleId = existing
-    ? await db
-        .prepare(
-          "SELECT json_extract(row_json, '$.rule') AS id FROM budget_records WHERE table_name = 'schedules' AND record_key = ?",
-        )
-        .bind(id)
-        .first<{ id: string }>()
-        .then(row => row?.id)
-    : crypto.randomUUID();
-  if (!ruleId) return null;
-  const scheduleId = existing ? id! : (id ?? crypto.randomUUID());
+  const scheduleId = id ?? crypto.randomUUID();
   const oldDate = await db
     .prepare(
       "SELECT row_json FROM budget_records WHERE table_name = 'schedules_next_date' AND json_extract(row_json, '$.schedule_id') = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
@@ -145,12 +187,48 @@ export async function saveSchedule(
     .first<{ row_json: string }>();
   let existingSchedule: Record<string, unknown> = {};
   let priorDate: Record<string, unknown> = {};
+  let priorConditions: ScheduleCondition[] = [];
+  let priorActions: unknown[] | undefined;
   try {
     if (existing) existingSchedule = JSON.parse(existing.row_json);
     if (oldDate) priorDate = JSON.parse(oldDate.row_json);
+    if (typeof existingSchedule.rule === 'string') {
+      const saved = await db
+        .prepare(
+          "SELECT row_json FROM budget_records WHERE table_name = 'rules' AND record_key = ?",
+        )
+        .bind(existingSchedule.rule)
+        .first<string>('row_json');
+      if (saved) {
+        const rule = JSON.parse(saved);
+        priorConditions =
+          typeof rule.conditions === 'string'
+            ? JSON.parse(rule.conditions)
+            : (rule.conditions ?? []);
+        const actions: unknown =
+          typeof rule.actions === 'string'
+            ? JSON.parse(rule.actions)
+            : rule.actions;
+        if (Array.isArray(actions)) priorActions = actions;
+      }
+    }
   } catch {
     return null;
   }
+  const ruleId =
+    typeof existingSchedule.rule === 'string'
+      ? existingSchedule.rule
+      : crypto.randomUUID();
+  const previousDate = priorConditions.find(
+    condition => condition.field === 'date',
+  );
+  const preserveDate =
+    oldDate &&
+    previousDate?.op === dateCondition?.op &&
+    JSON.stringify(previousDate?.value) ===
+      JSON.stringify(dateCondition?.value) &&
+    !input.resetNextDate;
+  if (!preserveDate && !initialDate) return null;
   const schedule = {
     ...existingSchedule,
     ...(typeof input.name === 'string'
@@ -158,8 +236,11 @@ export async function saveSchedule(
       : {}),
     id: scheduleId,
     rule: ruleId,
-    completed: false,
-    posts_transaction: input.posts_transaction === true,
+    completed: preserveDate ? Boolean(existingSchedule.completed) : false,
+    posts_transaction:
+      input.posts_transaction === undefined
+        ? Boolean(existingSchedule.posts_transaction)
+        : input.posts_transaction === true,
     custom_upcoming_length:
       typeof input.custom_upcoming_length === 'string'
         ? input.custom_upcoming_length
@@ -171,20 +252,23 @@ export async function saveSchedule(
     stage: null,
     conditionsOp: 'and',
     conditions: parsed,
-    actions: [{ op: 'link-schedule', value: scheduleId }],
+    actions: priorActions ?? [{ op: 'link-schedule', value: scheduleId }],
     tombstone: false,
   };
   const now = Date.now();
-  const next = {
-    ...priorDate,
-    id: typeof priorDate.id === 'string' ? priorDate.id : crypto.randomUUID(),
-    schedule_id: scheduleId,
-    local_next_date: nextDate,
-    base_next_date: nextDate,
-    local_next_date_ts: now,
-    base_next_date_ts: now,
-    tombstone: false,
-  };
+  const next = preserveDate
+    ? priorDate
+    : {
+        ...priorDate,
+        id:
+          typeof priorDate.id === 'string' ? priorDate.id : crypto.randomUUID(),
+        schedule_id: scheduleId,
+        local_next_date: initialDate,
+        base_next_date: initialDate,
+        local_next_date_ts: now,
+        base_next_date_ts: now,
+        tombstone: false,
+      };
   const paths = Object.fromEntries(
     ['payee', 'account', 'amount', 'date'].map(field => [
       field,
@@ -203,7 +287,7 @@ export async function saveSchedule(
       })(),
     ]),
   );
-  await db.batch([
+  const results = await db.batch([
     ...[
       ['rules', ruleId, rule],
       ['schedules', scheduleId, schedule],
@@ -216,49 +300,126 @@ export async function saveSchedule(
     ].map(([table, key, value]) =>
       db
         .prepare(
-          'INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json) VALUES (?, ?, ?)',
+          `INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json) SELECT ?, ?, ?
+          WHERE EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?)`,
         )
-        .bind(table, key, JSON.stringify(value)),
+        .bind(table, key, JSON.stringify(value), revision),
     ),
+    db
+      .prepare(
+        "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND revision = ?",
+      )
+      .bind(revision),
+  ]);
+  return results.at(-1)?.meta.changes === 1 ? scheduleId : null;
+}
+
+function readOccurrence(
+  db: D1Database,
+  id: string,
+  automatic = false,
+  allowCompleted = false,
+) {
+  return db
+    .prepare(`SELECT r.row_json AS rule, v.revision,
+      CASE WHEN json_extract(n.row_json, '$.local_next_date_ts') = json_extract(n.row_json, '$.base_next_date_ts')
+      THEN json_extract(n.row_json, '$.local_next_date') ELSE json_extract(n.row_json, '$.base_next_date') END AS next_date
+    FROM budget_records s JOIN budget_records r ON r.table_name = 'rules'
+      AND r.record_key = json_extract(s.row_json, '$.rule')
+    JOIN budget_records n ON n.table_name = 'schedules_next_date'
+      AND json_extract(n.row_json, '$.schedule_id') = s.record_key
+      AND coalesce(json_extract(n.row_json, '$.tombstone'), 0) = 0
+    JOIN budget_revisions v ON v.id = 'hosted-budget'
+    WHERE s.table_name = 'schedules' AND s.record_key = ?1
+      AND (?2 = 0 OR json_extract(s.row_json, '$.posts_transaction') = 1)
+      AND (?3 = 1 OR coalesce(json_extract(s.row_json, '$.completed'), 0) = 0)
+      AND coalesce(json_extract(s.row_json, '$.tombstone'), 0) = 0
+      AND coalesce(json_extract(r.row_json, '$.tombstone'), 0) = 0`)
+    .bind(id, Number(automatic), Number(allowCompleted))
+    .first<{ rule: string; revision: number; next_date: number }>();
+}
+
+export async function changeScheduleOccurrence(
+  db: D1Database,
+  id: string,
+  action: 'skip' | 'restart',
+  today = new Date(),
+) {
+  const restart = action === 'restart';
+  const row = await readOccurrence(db, id, false, restart);
+  if (!row) return false;
+
+  let config: unknown;
+  try {
+    const rule = JSON.parse(row.rule);
+    const conditions =
+      typeof rule.conditions === 'string'
+        ? JSON.parse(rule.conditions)
+        : rule.conditions;
+    config = Array.isArray(conditions)
+      ? conditions.find(condition => condition?.field === 'date')?.value
+      : null;
+  } catch {
+    return false;
+  }
+  if (!restart && (!config || typeof config !== 'object')) return false;
+
+  const day = String(row.next_date);
+  const following = new Date(
+    `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T00:00:00Z`,
+  );
+  if (!restart) {
+    if (
+      !Number.isFinite(following.getTime()) ||
+      ledgerDay(following) !== row.next_date
+    ) {
+      return false;
+    }
+    following.setUTCDate(following.getUTCDate() + 1);
+  }
+  const next = nextOccurrence(config, ledgerDay(restart ? today : following));
+  if (next === null) return false;
+
+  const [updated] = await db.batch([
+    db
+      .prepare(`UPDATE budget_records SET row_json = json_set(row_json,
+      '$.base_next_date', ?1, '$.local_next_date', ?1, '$.base_next_date_ts', ?4, '$.local_next_date_ts', ?4)
+      WHERE table_name = 'schedules_next_date' AND json_extract(row_json, '$.schedule_id') = ?2
+        AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0
+        AND EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?3)`)
+      .bind(next, id, row.revision, Date.now()),
+    db
+      .prepare(`UPDATE budget_records SET row_json = json_set(row_json, '$.completed', 0)
+      WHERE table_name = 'schedules' AND record_key = ?1 AND changes() > 0`)
+      .bind(id),
     db.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget'",
+      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND changes() > 0",
     ),
   ]);
-  return scheduleId;
+  return updated.meta.changes > 0;
+}
+
+export function skipScheduleOccurrence(db: D1Database, id: string) {
+  return changeScheduleOccurrence(db, id, 'skip');
 }
 
 export async function postOneTimeSchedule(
   db: D1Database,
   id: string,
   today = new Date(),
+  automatic = false,
+  postToday = false,
 ) {
-  const row = await db
-    .prepare(`SELECT s.row_json AS schedule, r.row_json AS rule, v.revision
-    FROM budget_records s JOIN budget_records r ON r.table_name = 'rules'
-      AND r.record_key = json_extract(s.row_json, '$.rule')
-    JOIN budget_revisions v ON v.id = 'hosted-budget'
-    WHERE s.table_name = 'schedules' AND s.record_key = ?
-      AND coalesce(json_extract(s.row_json, '$.completed'), 0) = 0
-      AND coalesce(json_extract(s.row_json, '$.tombstone'), 0) = 0
-      AND coalesce(json_extract(r.row_json, '$.tombstone'), 0) = 0`)
-    .bind(id)
-    .first<{ schedule: string; rule: string; revision: number }>();
+  const row = await readOccurrence(db, id, automatic);
   if (!row) return false;
   let conditions: ScheduleCondition[];
+  let actions: unknown;
   try {
     const rule = JSON.parse(row.rule);
-    const actions =
+    actions =
       typeof rule.actions === 'string'
         ? JSON.parse(rule.actions)
         : rule.actions;
-    if (
-      !Array.isArray(actions) ||
-      actions.some(
-        action => action?.op !== 'link-schedule' || action?.value !== id,
-      )
-    ) {
-      return false;
-    }
     const input =
       typeof rule.conditions === 'string'
         ? JSON.parse(rule.conditions)
@@ -284,86 +445,169 @@ export async function postOneTimeSchedule(
     return false;
   }
   const dateCondition = conditions.find(c => c.field === 'date');
-  const date = nextOccurrence(dateCondition?.value, today);
+  const date = row.next_date;
+  const day = String(date);
+  const followingDay = new Date(
+    `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T00:00:00Z`,
+  );
+  if (
+    !dateCondition ||
+    isNaN(followingDay.getTime()) ||
+    ledgerDay(followingDay) !== date ||
+    (automatic && date > ledgerDay(today))
+  ) {
+    return false;
+  }
   const account = conditions.find(
     c => c.field === 'account' || c.field === 'acct',
   )?.value;
-  const amount = conditions.find(c => c.field === 'amount')?.value;
+  const amountCondition = conditions.find(c => c.field === 'amount');
+  let amount = amountCondition?.value;
+  if (
+    amountCondition?.op === 'isbetween' &&
+    amount &&
+    typeof amount === 'object'
+  ) {
+    const { num1, num2 } = amount as Record<string, unknown>;
+    if (
+      typeof num1 === 'number' &&
+      typeof num2 === 'number' &&
+      Number.isSafeInteger(num1) &&
+      Number.isSafeInteger(num2)
+    ) {
+      amount = Math.round((num1 + num2) / 2);
+    }
+  }
   const payee =
     conditions.find(c => c.field === 'payee' || c.field === 'description')
       ?.value || null;
   if (
-    !date ||
     typeof account !== 'string' ||
     typeof amount !== 'number' ||
     !Number.isSafeInteger(amount) ||
+    Math.abs(amount) > 999999999999 ||
     (payee !== null && typeof payee !== 'string')
   ) {
     return false;
   }
-  const recurring = !!dateCondition && typeof dateCondition.value === 'object';
-  const recurConfig = recurring
-    ? (dateCondition.value as { endMode?: string; endOccurrences?: number })
+
+  const splits = planScheduledSplits(actions, id, amount);
+  if (!splits) return false;
+  followingDay.setUTCDate(followingDay.getUTCDate() + 1);
+  const nextDate =
+    typeof dateCondition.value === 'object'
+      ? nextOccurrence(dateCondition.value, ledgerDay(followingDay))
+      : null;
+  // On catch-up, a previously linked transaction can satisfy this occurrence.
+  const existing = automatic
+    ? await db
+        .prepare(`SELECT id FROM budget_transactions
+        WHERE schedule = ? AND date = ? AND tombstone = 0 AND pending = 0 LIMIT 1`)
+        .bind(id, date)
+        .first<{ id: string }>()
     : null;
-  if (
-    recurConfig?.endMode === 'after_n_occurrences' &&
-    Number.isSafeInteger(recurConfig.endOccurrences)
-  ) {
-    const posted = await db
-      .prepare(
-        'SELECT count(*) AS count FROM budget_transactions WHERE schedule = ? AND tombstone = 0',
-      )
-      .bind(id)
-      .first<{ count: number }>();
-    if ((posted?.count ?? 0) >= (recurConfig.endOccurrences ?? 0)) return false;
-  }
-  const [insert] = await db.batch([
+  const postingDate = postToday ? ledgerDay(today) : date;
+  const transactionId = crypto.randomUUID();
+  const postedId = existing?.id ?? transactionId;
+  const now = Date.now();
+  const [, advanced] = await db.batch([
     db
-      .prepare(`INSERT INTO budget_transactions (id, account_id, payee_id, amount, date, schedule, cleared)
-      SELECT ?1, a.id, ?3, ?4, ?5, ?6, 0 FROM budget_accounts a
-      WHERE a.id = ?2 AND a.closed = 0 AND a.tombstone = 0
-        AND (?3 IS NULL OR EXISTS (SELECT 1 FROM budget_payees WHERE id = ?3 AND tombstone = 0 AND transfer_acct IS NULL))
-        AND NOT EXISTS (SELECT 1 FROM budget_transactions WHERE schedule = ?6 AND date = ?5 AND tombstone = 0)
-        AND EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?7)`)
+      .prepare(`WITH eligible AS (
+        SELECT a.id AS account, dest.id AS destination, reverse.id AS reverse_payee
+        FROM budget_accounts a
+        LEFT JOIN budget_payees p ON p.id = ?3 AND p.tombstone = 0
+        LEFT JOIN budget_accounts dest ON dest.id = p.transfer_acct AND dest.closed = 0 AND dest.tombstone = 0
+        LEFT JOIN budget_payees reverse ON reverse.id = (SELECT id FROM budget_payees
+          WHERE transfer_acct = a.id AND tombstone = 0 ORDER BY id LIMIT 1)
+        WHERE a.id = ?2 AND a.closed = 0 AND a.tombstone = 0
+          AND (?3 IS NULL OR p.id IS NOT NULL)
+          AND (p.transfer_acct IS NULL OR (dest.id != a.id AND reverse.id IS NOT NULL AND ?4 != 0 AND json_array_length(?9) = 0))
+          AND NOT EXISTS (SELECT 1 FROM json_each(?9) child
+            WHERE json_extract(child.value, '$.category') IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM budget_categories c WHERE c.id = json_extract(child.value, '$.category') AND c.tombstone = 0))
+          AND NOT EXISTS (SELECT 1 FROM budget_transactions WHERE schedule = ?6 AND date IN (?5, ?8) AND tombstone = 0)
+          AND EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?7)
+      ) INSERT INTO budget_transactions (id, account_id, payee_id, amount, date, schedule, cleared,
+        transferred_id, is_parent, is_child, parent_id, category_id, notes, sort_order)
+      SELECT ?1, account, ?3, ?4, ?5, ?6, 0, CASE WHEN destination IS NOT NULL THEN ?10 END,
+        json_array_length(?9) > 0, 0, NULL, NULL, NULL, NULL FROM eligible
+      UNION ALL
+      SELECT ?10, destination, reverse_payee, -?4, ?5, NULL, 0, ?1, 0, 0, NULL, NULL, NULL, NULL
+        FROM eligible WHERE destination IS NOT NULL
+      UNION ALL
+      SELECT json_extract(child.value, '$.id'), account, ?3, json_extract(child.value, '$.amount'), ?5,
+        NULL, 0, NULL, 0, 1, ?1, json_extract(child.value, '$.category'), json_extract(child.value, '$.notes'), -1 - child.key
+        FROM eligible, json_each(?9) child`)
       .bind(
-        crypto.randomUUID(),
+        transactionId,
         account,
         payee,
         amount,
-        date,
+        postingDate,
         id,
         row.revision,
+        date,
+        JSON.stringify(splits),
+        crypto.randomUUID(),
       ),
-    db
-      .prepare(`UPDATE budget_records SET row_json = CASE WHEN ?1 THEN json_set(row_json, '$.completed', 1)
-      ELSE json_set(json_set(row_json, '$.base_next_date', ?2), '$.base_next_date_ts', ?3) END
-      WHERE changes() = 1 AND table_name = 'schedules' AND record_key = ?4`)
-      .bind(Number(!recurring), date, Date.now(), id),
+    nextDate == null
+      ? db
+          .prepare(`UPDATE budget_records SET row_json = json_set(row_json, '$.completed', 1)
+        WHERE table_name = 'schedules' AND record_key = ?1
+          AND EXISTS (SELECT 1 FROM budget_transactions WHERE id = ?2 AND date = ?3 AND schedule = ?1 AND tombstone = 0)
+          AND EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?4)`)
+          .bind(id, postedId, postingDate, row.revision)
+      : db
+          .prepare(`UPDATE budget_records SET row_json = json_set(row_json,
+          '$.base_next_date', ?1, '$.local_next_date', ?1, '$.base_next_date_ts', ?2, '$.local_next_date_ts', ?2)
+        WHERE table_name = 'schedules_next_date' AND json_extract(row_json, '$.schedule_id') = ?3
+          AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0
+          AND EXISTS (SELECT 1 FROM budget_transactions WHERE id = ?4 AND date = ?5 AND schedule = ?3 AND tombstone = 0)
+          AND EXISTS (SELECT 1 FROM budget_revisions WHERE id = 'hosted-budget' AND revision = ?6)`)
+          .bind(nextDate, now, id, postedId, postingDate, row.revision),
     db.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND changes() = 1",
+      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND changes() > 0",
     ),
   ]);
-  if (insert.meta.changes !== 1) return false;
-  if (recurring) {
-    const nextDate = nextOccurrence(
-      dateCondition?.value,
-      new Date(
-        Date.UTC(
-          Math.floor(date / 10000),
-          (Math.floor(date / 100) % 100) - 1,
-          (date % 100) + 1,
-        ),
-      ),
-    );
-    if (nextDate) {
-      const now = Date.now();
-      await db
-        .prepare(`UPDATE budget_records SET row_json = json_set(json_set(json_set(json_set(row_json,
-        '$.base_next_date', ?1), '$.local_next_date', ?1), '$.base_next_date_ts', ?2), '$.local_next_date_ts', ?2)
-        WHERE table_name = 'schedules_next_date' AND json_extract(row_json, '$.schedule_id') = ?3`)
-        .bind(nextDate, now, id)
-        .run();
-    }
+  return advanced.meta.changes > 0;
+}
+
+export async function catchUpSchedules(db: D1Database, today = new Date()) {
+  // Bound D1 subrequests per invocation and give each selected schedule one
+  // attempt before returning to schedules with more than one missed date.
+  // Rotate through pages so an unsupported schedule can't permanently block others.
+  const limit = 8;
+  const { results } = await db
+    .prepare(`
+    WITH candidates AS (
+    SELECT s.record_key AS id,
+      CASE WHEN json_extract(n.row_json, '$.local_next_date_ts') = json_extract(n.row_json, '$.base_next_date_ts')
+        THEN json_extract(n.row_json, '$.local_next_date') ELSE json_extract(n.row_json, '$.base_next_date') END AS next_date
+    FROM budget_records s JOIN budget_records n ON n.table_name = 'schedules_next_date'
+      AND json_extract(n.row_json, '$.schedule_id') = s.record_key
+    WHERE s.table_name = 'schedules' AND json_extract(s.row_json, '$.posts_transaction') = 1
+      AND coalesce(json_extract(s.row_json, '$.completed'), 0) = 0
+      AND coalesce(json_extract(s.row_json, '$.tombstone'), 0) = 0
+      AND coalesce(json_extract(n.row_json, '$.tombstone'), 0) = 0
+      AND next_date <= ?1
+    ), ranked AS (
+      SELECT id, row_number() OVER (ORDER BY next_date, id) - 1 AS position,
+        count(*) OVER () AS total
+      FROM candidates
+    )
+    SELECT id FROM ranked
+    ORDER BY (position + total - (?2 * (?3 % ((total + ?2 - 1) / ?2))) % total) % total
+    LIMIT ?2
+  `)
+    .bind(
+      ledgerDay(today),
+      limit,
+      Math.floor(today.getTime() / (15 * 60 * 1000)),
+    )
+    .all<{ id: string }>();
+  const queue = results.map(({ id }) => id);
+  for (let attempts = 0; attempts < limit && queue.length > 0; attempts++) {
+    const id = queue.shift();
+    if (id && (await postOneTimeSchedule(db, id, today, true))) queue.push(id);
   }
-  return true;
 }

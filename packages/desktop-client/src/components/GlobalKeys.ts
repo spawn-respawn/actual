@@ -2,12 +2,34 @@ import { useEffect } from 'react';
 
 import * as Platform from '@actual-app/core/shared/platform';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { useNavigate } from '#hooks/useNavigate';
+import { redo, undo } from '#undo';
 
 export function GlobalKeys() {
   const navigate = useNavigate();
   useEffect(() => {
     const handleKeys = (e: KeyboardEvent) => {
+      if (
+        isAstroBudget &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.defaultPrevented &&
+        !e.repeat
+      ) {
+        const editing =
+          e.target instanceof HTMLElement &&
+          e.target.closest(
+            'input, textarea, [contenteditable]:not([contenteditable="false"])',
+          );
+        const key = e.key.toLowerCase();
+        if (!editing && (key === 'z' || (key === 'y' && e.ctrlKey))) {
+          e.preventDefault();
+          if (key === 'y' || e.shiftKey) redo();
+          else undo();
+        }
+        return;
+      }
       if (Platform.isBrowser) {
         return;
       }

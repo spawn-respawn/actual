@@ -2,6 +2,8 @@ export type RuntimeConfig = {
   isProduction: boolean;
 };
 
+export const MIN_OWNER_TOKEN_LENGTH = 16;
+
 type ConfigBindings = {
   ENVIRONMENT?: string;
   SINGLE_USER_TOKEN?: string;
@@ -16,10 +18,10 @@ export function loadRuntimeConfig(env: ConfigBindings): RuntimeConfig {
 
   if (
     environment === 'production' &&
-    (env.SINGLE_USER_TOKEN?.length ?? 0) < 32
+    (env.SINGLE_USER_TOKEN?.length ?? 0) < MIN_OWNER_TOKEN_LENGTH
   ) {
     throw new Error(
-      'SINGLE_USER_TOKEN must be at least 32 characters in production',
+      `SINGLE_USER_TOKEN must be at least ${MIN_OWNER_TOKEN_LENGTH} characters in production`,
     );
   }
 

@@ -12,6 +12,7 @@ import { listen } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
 
 import { getLatestAppVersion } from '#app/appSlice';
+import { isAstroBudget } from '#astro-budget-mode';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { Checkbox, FormField, FormLabel } from '#components/forms';
@@ -176,7 +177,7 @@ export function Settings() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (!isCurrencyExperimentalEnabled) {
+    if (!isAstroBudget && !isCurrencyExperimentalEnabled) {
       void dispatch(saveSyncedPrefs({ prefs: { defaultCurrencyCode: '' } }));
     }
   }, [dispatch, isCurrencyExperimentalEnabled]);
@@ -201,7 +202,7 @@ export function Settings() {
           paddingBottom: MOBILE_NAV_HEIGHT,
         }}
       >
-        {isNarrowWidth && (
+        {isNarrowWidth && !isAstroBudget && (
           <View
             style={{
               gap: 10,
@@ -229,18 +230,22 @@ export function Settings() {
         <FormatSettings />
         {isCurrencyExperimentalEnabled && <CurrencySettings />}
         <LanguageSettings />
-        <AuthSettings />
-        <EncryptionSettings />
         <BudgetTypeSettings />
-        {isElectron() && <Backups />}
-        <ExportBudget />
-        <AdvancedToggle>
-          <AdvancedAbout />
-          <ResetCache />
-          <ResetSync />
-          <RepairTransactions />
-          <ExperimentalFeatures />
-        </AdvancedToggle>
+        {!isAstroBudget && (
+          <>
+            <AuthSettings />
+            <EncryptionSettings />
+            {isElectron() && <Backups />}
+            <ExportBudget />
+            <AdvancedToggle>
+              <AdvancedAbout />
+              <ResetCache />
+              <ResetSync />
+              <RepairTransactions />
+              <ExperimentalFeatures />
+            </AdvancedToggle>
+          </>
+        )}
       </View>
     </Page>
   );

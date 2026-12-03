@@ -12,7 +12,7 @@ import type {
 import type { GlobalPrefs } from '@actual-app/core/types/prefs';
 
 import { groupRegisterRows, registerParams } from './astro-register-query';
-import { linkedEntryPatch, registerChanges } from './astro-register-write';
+import { registerChanges } from './astro-register-write';
 
 const aqlTables = new Set([
   'transactions',
@@ -157,6 +157,7 @@ export function createAstroBudgetConnection() {
     Promise<{ budget: BudgetMonth; cells: ReturnType<typeof toCells> }>
   >();
   const observedMonths = new Set<string>();
+  let statementUpload: { path: string; contents: ArrayBuffer } | undefined;
   const currentMonth = getCurrentMonth();
 
   function readMonth(month: string) {
@@ -385,7 +386,12 @@ export function createAstroBudgetConnection() {
       selection.length > 0 &&
       !(selection.length === 1 && selection[0] === '*') &&
       query.calculation !== true;
-    if (grouped || projected || nonInlineSplits) return runAqlQuery(query);
+    const sorted =
+      Array.isArray(query.orderExpressions) &&
+      query.orderExpressions.length > 0;
+    if (grouped || projected || nonInlineSplits || sorted) {
+      return runAqlQuery(query);
+    }
     let params: URLSearchParams;
     try {
       params = registerParams(query);
@@ -408,6 +414,52 @@ export function createAstroBudgetConnection() {
         const response = await budgetRequest(
           `register?kind=${name === 'accounts-get' ? 'accounts' : 'payees'}`,
         );
+        return (await response.json()).data;
+      }
+      case 'tags-get': {
+        const response = await budgetRequest('tags');
+        return (await response.json()).result;
+      }
+      case 'tags-create':
+      case 'tags-update':
+      case 'tags-rename':
+      case 'tags-delete':
+      case 'tags-delete-all':
+      case 'tags-hide-all':
+      case 'tags-unhide-all':
+      case 'tags-discover': {
+        const actions = {
+          'tags-create': 'create',
+          'tags-update': 'update',
+          'tags-rename': 'rename',
+          'tags-delete': 'delete',
+          'tags-delete-all': 'delete',
+          'tags-hide-all': 'visibility',
+          'tags-unhide-all': 'visibility',
+          'tags-discover': 'discover',
+        } as const;
+        const response = await write(
+          'tags',
+          'POST',
+          {
+            ...args,
+            action: actions[name],
+            ids:
+              name === 'tags-delete'
+                ? [args.id]
+                : Array.isArray(args)
+                  ? args
+                  : undefined,
+            ...(actions[name] === 'visibility' && {
+              hidden: name === 'tags-hide-all',
+            }),
+          },
+          name === 'tags-rename' ? ['tags', 'transactions'] : ['tags'],
+        );
+        return name === 'tags-delete' ? args.id : response.result;
+      }
+      case 'payees-get-orphaned': {
+        const response = await budgetRequest('register?kind=orphaned-payees');
         return (await response.json()).data;
       }
       case 'account-properties': {
@@ -509,17 +561,124 @@ export function createAstroBudgetConnection() {
         );
         return id;
       }
-      case 'transactions-batch-update': {
-        const patch = linkedEntryPatch(args);
-        const handled =
-          patch &&
-          (await write('linked-entry', 'PATCH', patch, ['transactions']))
-            .handled;
-        if (!handled) {
-          await write('transactions/batch', 'POST', registerChanges(args), [
-            'transactions',
-          ]);
+      case 'payees-batch-change': {
+        function payeeRows(value: unknown) {
+          if (!Array.isArray(value)) return [];
+          return value.map((row: Record<string, unknown>) => ({
+            id: row.id,
+            name: row.name,
+            transferAccountId: row.transfer_acct,
+            favorite: row.favorite,
+            learnCategories: row.learn_categories,
+            category: row.category,
+          }));
         }
+        return write(
+          'entities/batch',
+          'POST',
+          {
+            payees: {
+              added: payeeRows(args.added).map(row => ({
+                ...row,
+                transferAccountId: row.transferAccountId ?? null,
+                favorite: row.favorite ?? false,
+                learnCategories: row.learnCategories ?? false,
+              })),
+              updated: payeeRows(args.updated),
+              deleted: payeeRows(args.deleted).map(({ id }) => ({ id })),
+            },
+          },
+          ['payees', 'transactions'],
+        );
+      }
+      case 'payees-merge':
+        return write(
+          'entities/batch',
+          'POST',
+          {
+            payeeMerges: [{ targetId: args.targetId, mergeIds: args.mergeIds }],
+          },
+          ['payees', 'transactions', 'rules', 'payee_mapping'],
+        );
+      case 'undo':
+      case 'redo':
+        return write('history', 'POST', { action: name }, [
+          'transactions',
+          'accounts',
+          'payees',
+        ]);
+      case 'upload-file-web': {
+        if (
+          typeof args.filename !== 'string' ||
+          !(args.contents instanceof ArrayBuffer)
+        ) {
+          throw new Error('Invalid statement file');
+        }
+        statementUpload = {
+          path: `/uploads/${args.filename}`,
+          contents: args.contents,
+        };
+        return null;
+      }
+      case 'transactions-parse-file': {
+        if (
+          !statementUpload ||
+          args.filepath !== statementUpload.path ||
+          statementUpload.contents.byteLength > 2_000_000
+        ) {
+          return {
+            errors: [
+              {
+                message: 'Choose a statement file no larger than 2 MB',
+                internal: '',
+              },
+            ],
+          };
+        }
+        const response = await fetch('/api/budget/statement?parse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: statementUpload.path,
+            contents: new TextDecoder().decode(statementUpload.contents),
+            options: args.options ?? {},
+          }),
+        });
+        if (!response.ok) {
+          return {
+            errors: [
+              { message: 'Could not parse the statement file', internal: '' },
+            ],
+          };
+        }
+        return response.json();
+      }
+      case 'transactions-import':
+      case 'api/transactions-add': {
+        const body = {
+          account: args.accountId,
+          rows: args.transactions,
+          preview: args.isPreview === true,
+          reconcile: name === 'transactions-import',
+          reimportDeleted: Boolean(
+            (args.opts as { reimportDeleted?: boolean } | undefined)
+              ?.reimportDeleted,
+          ),
+        };
+        if (body.preview) {
+          const response = await budgetRequest('statement', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return response.json();
+        }
+        return write('statement', 'POST', body, ['transactions']);
+      }
+      case 'transactions-batch-update': {
+        await write('transactions/batch', 'POST', registerChanges(args), [
+          'transactions',
+        ]);
         return { added: [], updated: [], deleted: [] };
       }
       case 'get-earliest-transaction':
@@ -542,8 +701,14 @@ export function createAstroBudgetConnection() {
         return null;
       case 'get-budget-bounds':
         return { start: '1900-01', end: '2099-12' };
+      case 'load-prefs':
+        return { id: 'astro-d1' };
       case 'preferences/get':
-        return { budgetType: (await readMonth(currentMonth)).budget.mode };
+        return (await budgetRequest('preferences')).json();
+      case 'preferences/save':
+        return write('preferences', 'PUT', args, ['preferences']);
+      case 'reset-budget-cache':
+        return refreshCells();
       case 'get-categories':
         return toCategories((await readMonth(currentMonth)).budget);
       case 'category-create':
@@ -567,6 +732,32 @@ export function createAstroBudgetConnection() {
           name: args.name,
           hidden: args.hidden,
         });
+      case 'category-move':
+        return write(
+          'entities/batch',
+          'POST',
+          {
+            categoryMoves: [
+              {
+                id: args.id,
+                groupId: args.groupId,
+                targetId: args.targetId ?? null,
+              },
+            ],
+          },
+          ['categories'],
+        );
+      case 'category-group-move':
+        return write(
+          'entities/batch',
+          'POST',
+          {
+            categoryGroupMoves: [
+              { id: args.id, targetId: args.targetId ?? null },
+            ],
+          },
+          ['category_groups'],
+        );
       case 'category-delete':
       case 'category-group-delete':
         return write('categories', 'POST', {
@@ -616,6 +807,54 @@ export function createAstroBudgetConnection() {
           month,
           mode: (await readMonth(month)).budget.mode,
         });
+      case 'budget/copy-previous-month':
+      case 'budget/copy-single-month':
+      case 'budget/copy-until-year-end':
+      case 'budget/set-zero':
+      case 'budget/set-3month-avg':
+      case 'budget/set-6month-avg':
+      case 'budget/set-12month-avg':
+      case 'budget/set-n-month-avg':
+      case 'budget/hold-for-next-month':
+      case 'budget/reset-hold':
+      case 'budget/set-carryover':
+      case 'budget/reset-income-carryover': {
+        const actions = {
+          'budget/copy-previous-month': 'copy',
+          'budget/copy-single-month': 'copy',
+          'budget/copy-until-year-end': 'copy-year',
+          'budget/set-zero': 'zero',
+          'budget/set-3month-avg': 'average',
+          'budget/set-6month-avg': 'average',
+          'budget/set-12month-avg': 'average',
+          'budget/set-n-month-avg': 'average',
+          'budget/hold-for-next-month': 'hold',
+          'budget/reset-hold': 'reset-hold',
+          'budget/set-carryover': 'carryover',
+          'budget/reset-income-carryover': 'reset-income',
+        } as const;
+        return write(
+          'actions',
+          'POST',
+          {
+            ...args,
+            month:
+              typeof args.startMonth === 'string' ? args.startMonth : month,
+            action: actions[name],
+            count:
+              name === 'budget/set-n-month-avg'
+                ? args.N
+                : name === 'budget/set-3month-avg'
+                  ? 3
+                  : name === 'budget/set-6month-avg'
+                    ? 6
+                    : name === 'budget/set-12month-avg'
+                      ? 12
+                      : undefined,
+          },
+          ['zero_budgets', 'reflect_budgets', 'zero_budget_months'],
+        );
+      }
       case 'budget/transfer-category':
         return write('move', 'POST', {
           month,
@@ -713,6 +952,30 @@ export function createAstroBudgetConnection() {
         const report = action === 'delete' ? args : args;
         return write('reports', 'POST', { action, report });
       }
+      case 'schedule/get-upcoming-dates': {
+        const response = await budgetRequest('schedules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(args),
+        });
+        return ((await response.json()) as { result: string[] }).result;
+      }
+      case 'schedule/post-transaction': {
+        const result = await write(
+          'schedules',
+          'PATCH',
+          {
+            id: args.id,
+            action:
+              args.today === true
+                ? 'post-transaction-today'
+                : 'post-transaction',
+          },
+          ['schedules', 'transactions'],
+        );
+        window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+        return result;
+      }
       case 'schedule/create':
       case 'schedule/update': {
         const schedule = args.schedule;
@@ -728,7 +991,14 @@ export function createAstroBudgetConnection() {
             });
           }
           if (args.resetNextDate === true) {
-            throw new Error('Resetting a schedule is not supported');
+            const result = await write(
+              'schedules',
+              'PATCH',
+              { id: scheduleData.id, action: 'restart' },
+              ['schedules'],
+            );
+            window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+            return result;
           }
           throw new Error(
             'Schedule conditions are required to edit a D1 schedule',
@@ -755,10 +1025,19 @@ export function createAstroBudgetConnection() {
         window.dispatchEvent(new Event('actual-d1-schedules-changed'));
         return result;
       }
-      case 'schedule/skip-next-date':
-        throw new Error(
-          'Skipping schedule occurrences is not supported in D1 mode',
+      case 'schedule/skip-next-date': {
+        const result = await write(
+          'schedules',
+          'PATCH',
+          {
+            id: args.id,
+            action: 'skip',
+          },
+          ['schedules'],
         );
+        window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+        return result;
+      }
       // Non-persistent feature queries used by the existing budget grid.
       case 'create-query': {
         const query = args.query;
@@ -802,11 +1081,13 @@ export function createAstroBudgetConnection() {
           }
           const originalValue = item.value;
           const period =
-            originalValue &&
-            typeof originalValue === 'object' &&
-            'type' in originalValue
-              ? (originalValue as Record<string, unknown>).type
-              : null;
+            (item.options as { month?: boolean } | undefined)?.month === true
+              ? 'month'
+              : originalValue &&
+                  typeof originalValue === 'object' &&
+                  'type' in originalValue
+                ? (originalValue as Record<string, unknown>).type
+                : null;
           if (op === 'onBudget') return [{ 'account.offbudget': false }];
           if (op === 'offBudget') return [{ 'account.offbudget': true }];
           if (

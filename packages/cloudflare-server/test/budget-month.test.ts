@@ -3,6 +3,7 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { applyBudgetAction } from '../src/budget-actions';
 import { readBudgetActivity } from '../src/budget-activity';
 import {
   parseAllocationEdit,
@@ -32,6 +33,9 @@ import {
   updateLedgerTransfer,
 } from '../src/ledger-transfers';
 import { readLedgerUndo, undoLedgerChange } from '../src/ledger-undo';
+import { importRegisterStatement } from '../src/register-statement';
+import { changeRegisterTransactions } from '../src/register-transactions';
+import { changeTags, listTags } from '../src/tag-management';
 
 // The pool provides DB and the test migration data through runtime bindings.
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
@@ -49,11 +53,13 @@ describe('D1 budget month', () => {
 DELETE FROM register_undo_rows;
 DELETE FROM budget_statement_imports;
 DELETE FROM budget_transactions;
+DELETE FROM budget_payees;
 DELETE FROM budget_accounts;
 DELETE FROM budget_categories;
 DELETE FROM budget_category_groups;
 DELETE FROM budget_records;
 UPDATE budget_revisions SET revision = 0;
+UPDATE register_history_head SET revision = 0;
 INSERT INTO budget_category_groups (id, name, is_income) VALUES ('expenses', 'Expenses', 0), ('income', 'Income', 1);
 INSERT INTO budget_categories (id, name, category_group_id, is_income) VALUES ('food', 'Food', 'expenses', 0), ('clothes', 'Clothes', 'expenses', 0), ('pay', 'Pay', 'income', 1);
 INSERT INTO budget_accounts (id, name, offbudget) VALUES ('bank', 'Bank', 0), ('invest', 'Investments', 1);
@@ -63,6 +69,240 @@ INSERT INTO budget_records VALUES ('zero_budget_months', '2026-12', '{"id":"2026
 INSERT INTO budget_transactions (id, account_id, date, category_id, amount, is_parent, is_child, parent_id, tombstone) VALUES ('income', 'bank', 20261201, 'pay', 10000, 0, 0, NULL, 0), ('split', 'bank', 20261231, 'food', -3000, 1, 0, NULL, 0), ('food-leg', 'bank', 20261231, 'food', -2000, 0, 1, 'split', 0), ('clothes-leg', 'bank', 20261231, 'clothes', -1000, 0, 1, 'split', 0), ('dead-split', 'bank', 20270101, NULL, -700, 1, 0, NULL, 1), ('dead-leg', 'bank', 20270101, 'food', -700, 0, 1, 'dead-split', 0);
 INSERT INTO budget_transactions (id, account_id, date, category_id, amount, transferred_id) VALUES ('out', 'bank', 20270101, 'clothes', -300, 'in'), ('in', 'invest', 20270101, 'clothes', 300, 'out');
     `);
+  });
+
+  it('creates a transfer, removes both sides and replays both changes', async () => {
+    await DB.exec(
+      `INSERT INTO budget_payees (id, name, transfer_acct) VALUES ('to-bank', '', 'bank'), ('to-invest', '', 'invest');`,
+    );
+    const added = await importRegisterStatement(DB, {
+      account: 'bank',
+      rows: [{ date: '2027-02-01', amount: -425, payee_name: 'Example' }],
+    });
+    const id = added?.added[0];
+    if (!id) throw new Error('Expected a transaction ID');
+    await changeRegisterTransactions(DB, {
+      updated: [{ id, payeeId: 'to-invest', categoryId: 'food' }],
+    });
+    const getPair = () =>
+      DB.prepare(`SELECT t.amount, t.category_id, p.amount AS other_amount, p.transferred_id AS back
+      FROM budget_transactions t JOIN budget_transactions p ON p.id = t.transferred_id
+      WHERE t.id = ? AND t.tombstone = 0 AND p.tombstone = 0`)
+        .bind(id)
+        .first();
+    expect(await getPair()).toEqual({
+      amount: -425,
+      category_id: 'food',
+      other_amount: 425,
+      back: id,
+    });
+    await changeRegisterTransactions(DB, { deleted: [{ id }] });
+    expect(await getPair()).toBeNull();
+    async function replay(redo: boolean) {
+      const entry = await readLedgerUndo(DB, redo);
+      expect(entry).not.toBeNull();
+      expect(await undoLedgerChange(DB, entry!.revision, redo)).toBe(true);
+    }
+    await replay(false);
+    expect(await getPair()).not.toBeNull();
+    await replay(false);
+    expect(await getPair()).toBeNull();
+    await replay(true);
+    expect(await getPair()).not.toBeNull();
+    await replay(true);
+    expect(await getPair()).toBeNull();
+  });
+
+  it('bulk edits notes and cleared status on both sides of a transfer and undoes them together', async () => {
+    const readPair = () =>
+      DB.prepare(`SELECT id, notes, cleared, transferred_id, amount FROM budget_transactions
+        WHERE id IN ('out', 'in') ORDER BY id`).all();
+    const before = (await readPair()).results;
+    await changeRegisterTransactions(DB, {
+      updated: [
+        { id: 'out', notes: 'Debit reviewed', cleared: true },
+        { id: 'in', notes: 'Credit reviewed', cleared: true },
+      ],
+    });
+    const after = (await readPair()).results;
+    expect(after).toEqual([
+      {
+        id: 'in',
+        notes: 'Credit reviewed',
+        cleared: 1,
+        transferred_id: 'out',
+        amount: 300,
+      },
+      {
+        id: 'out',
+        notes: 'Debit reviewed',
+        cleared: 1,
+        transferred_id: 'in',
+        amount: -300,
+      },
+    ]);
+
+    const undo = await readLedgerUndo(DB, false);
+    if (!undo) throw new Error('Expected an undo entry for the bulk edit');
+    expect(await undoLedgerChange(DB, undo.revision, false)).toBe(true);
+    expect((await readPair()).results).toEqual(before);
+
+    const redo = await readLedgerUndo(DB, true);
+    if (!redo) throw new Error('Expected a redo entry for the bulk edit');
+    expect(await undoLedgerChange(DB, redo.revision, true)).toBe(true);
+    expect((await readPair()).results).toEqual(after);
+
+    await expect(
+      changeRegisterTransactions(DB, {
+        updated: [
+          { id: 'out', amount: -500 },
+          { id: 'in', cleared: false },
+        ],
+      }),
+    ).rejects.toThrow('cannot edit both sides of a transfer in one batch');
+    expect((await readPair()).results).toEqual(after);
+  });
+
+  it('removes split lines together and rejects a missing parent without a partial write', async () => {
+    const result = await importRegisterStatement(DB, {
+      account: 'bank',
+      rows: [{ date: '2027-02-01', amount: -425, payee_name: 'Example' }],
+    });
+    const root = result?.added[0];
+    if (!root) throw new Error('Expected a transaction ID');
+    const existing = await DB.prepare(
+      'SELECT id, amount FROM budget_transactions WHERE id = ?',
+    )
+      .bind(root)
+      .first();
+    expect(existing?.amount).toBe(-425);
+    await expect(
+      changeRegisterTransactions(DB, {
+        updated: [{ id: root, isChild: true, parentId: 'missing' }],
+      }),
+    ).rejects.toThrow();
+    expect(
+      await DB.prepare('SELECT parent_id FROM budget_transactions WHERE id = ?')
+        .bind(root)
+        .first('parent_id'),
+    ).toBeNull();
+    await changeRegisterTransactions(DB, {
+      deleted: [{ id: 'split' }, { id: 'food-leg' }],
+    });
+    expect(
+      await DB.prepare(
+        "SELECT count(*) AS n FROM budget_transactions WHERE (id = 'split' OR parent_id = 'split') AND tombstone = 0",
+      ).first('n'),
+    ).toBe(0);
+  });
+
+  it('previews duplicate statements without writing and preserves bank IDs', async () => {
+    const request = {
+      account: 'bank',
+      reconcile: true,
+      rows: [
+        {
+          date: '2027-02-01',
+          amount: -425,
+          payee_name: 'Example',
+          imported_id: 'bank-001',
+        },
+      ],
+    };
+    expect(
+      (await importRegisterStatement(DB, { ...request, preview: true }))
+        ?.updatedPreview[0].ignored,
+    ).toBe(false);
+    expect(
+      await DB.prepare(
+        "SELECT id FROM budget_transactions WHERE financial_id = 'bank-001'",
+      ).first(),
+    ).toBeNull();
+    expect((await importRegisterStatement(DB, request))?.added).toHaveLength(1);
+    expect((await importRegisterStatement(DB, request))?.added).toEqual([]);
+  });
+
+  it('renames tags in transaction notes without rewriting escaped tags', async () => {
+    await DB.prepare(
+      "UPDATE budget_transactions SET notes = '#food ##food #foodie' WHERE id = 'food-leg'",
+    ).run();
+    const discovered = await changeTags(DB, { action: 'discover' });
+    expect(discovered.status).toBe(200);
+    const tags = await listTags(DB);
+    const id = tags.find(row => row.tag === 'food')?.id;
+    expect(id).toBeTruthy();
+    expect(
+      (await changeTags(DB, { action: 'rename', id, tag: 'groceries' })).status,
+    ).toBe(200);
+    expect(
+      await DB.prepare(
+        "SELECT notes FROM budget_transactions WHERE id = 'food-leg'",
+      ).first('notes'),
+    ).toBe('#groceries ##food #foodie');
+  });
+
+  it('copies, zeros and carries allocations without overwriting the other setting', async () => {
+    expect(
+      await applyBudgetAction(DB, { action: 'copy', month: '2027-01' }),
+    ).toBe('ok');
+    expect(
+      await applyBudgetAction(DB, {
+        action: 'carryover',
+        month: '2027-01',
+        category: 'food',
+        flag: true,
+      }),
+    ).toBe('ok');
+    const copied = await readBudgetMonth(DB, 202701);
+    expect(copied.totals.budgeted).toBe(1500);
+    expect(
+      await applyBudgetAction(DB, { action: 'zero', month: '2027-01' }),
+    ).toBe('ok');
+    const zeroed = await readBudgetMonth(DB, 202701);
+    expect(zeroed.totals.budgeted).toBe(0);
+    expect(
+      zeroed.groups
+        .flatMap(group => group.categories)
+        .find(row => row.id === 'food')?.carryover,
+    ).toBe(true);
+  });
+
+  it('budgets average spending using months since the category first had activity', async () => {
+    const result = await applyBudgetAction(
+      DB,
+      {
+        action: 'average',
+        month: '2027-01',
+        count: 3,
+        category: 'food',
+      },
+      new Date('2027-01-15T12:00:00Z'),
+    );
+    expect(result).toBe('ok');
+    const january = await readBudgetMonth(DB, 202701);
+    expect(
+      january.groups
+        .flatMap(group => group.categories)
+        .find(row => row.id === 'food')?.budgeted,
+    ).toBe(2000);
+  });
+
+  it('holds no more than To Budget and releases the hold in the following month', async () => {
+    expect(
+      await applyBudgetAction(DB, {
+        action: 'hold',
+        month: '2026-12',
+        amount: 9000,
+      }),
+    ).toBe('ok');
+    const december = await readBudgetMonth(DB, 202612);
+    expect(december.summary).toMatchObject({ held: 8500, toBudget: 0 });
+    const january = await readBudgetMonth(DB, 202701);
+    expect(january.summary.fromLastMonth).toBe(8500);
+    expect(
+      await applyBudgetAction(DB, { action: 'reset-hold', month: '2026-12' }),
+    ).toBe('ok');
+    expect((await readBudgetMonth(DB, 202612)).summary.held).toBe(0);
   });
 
   it('carries selected overspending and counts only live split children and on-budget activity', async () => {

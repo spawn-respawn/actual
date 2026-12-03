@@ -837,7 +837,8 @@ function compileJoins(state, tableRef, internalTableFilters) {
   state.paths.forEach((desc, path) => {
     const { tableName, tableId, joinField, joinTable } = state.paths.get(path);
 
-    let on = `${tableId}.id = ${tableRef(joinTable)}.${quoteAlias(joinField)}`;
+    const parent = state.schema[joinTable] ? tableRef(joinTable) : joinTable;
+    let on = `${tableId}.id = ${parent}.${quoteAlias(joinField)}`;
 
     const filters = internalTableFilters(tableName);
     if (filters.length > 0) {

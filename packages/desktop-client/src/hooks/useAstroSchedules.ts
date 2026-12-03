@@ -71,7 +71,13 @@ export function useAstroScheduleAction() {
   return useMutation({
     mutationFn: async (data: {
       id: string;
-      action: 'complete' | 'delete' | 'post-transaction';
+      action:
+        | 'complete'
+        | 'delete'
+        | 'post-transaction'
+        | 'post-transaction-today'
+        | 'restart'
+        | 'skip';
     }) => {
       const response = await fetch('/api/budget/schedules', {
         method: 'PATCH',

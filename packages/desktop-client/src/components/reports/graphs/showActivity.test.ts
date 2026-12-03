@@ -14,6 +14,40 @@ const categories: { grouped: CategoryGroupEntity[]; list: CategoryEntity[] } = {
 const accounts: AccountEntity[] = [];
 
 describe('showActivity', () => {
+  it('keeps partial-month expense drilldowns within the exact day range', () => {
+    const navigate = vi.fn();
+    showActivity({
+      navigate,
+      categories,
+      accounts,
+      balanceTypeOp: 'totalDebts',
+      filters: [],
+      showHiddenCategories: true,
+      showOffBudget: true,
+      type: 'time',
+      interval: 'Monthly',
+      startDate: '2026-05-24',
+      endDate: '2026-05-30',
+    });
+    const [, options] = navigate.mock.calls[0];
+    expect(options.state.filterConditions).toEqual([
+      { field: 'date', op: 'gte', value: '2026-05-24', type: 'date' },
+      {
+        field: 'date',
+        op: 'lte',
+        value: '2026-05-30',
+        options: { date: true },
+      },
+      {
+        field: 'amount',
+        op: 'gte',
+        value: 0,
+        type: 'number',
+        options: { type: 'number', inflow: false, outflow: true },
+      },
+    ]);
+  });
+
   it('adds a transfer filter for the virtual Transfers category', () => {
     const navigate = vi.fn();
 

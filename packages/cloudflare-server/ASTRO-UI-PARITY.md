@@ -6,14 +6,14 @@ screens, terminology, keyboard and pointer behavior, responsive layouts, and
 light, dark, and midnight themes. Port and compare one workflow at a time.
 Keep D1 canonical and do not reintroduce an implicit browser database.
 
-| Surface                  | Astro status                                                                                                                                                                                                                                                                                                                                             | Remaining parity work                                                                                                                                                               |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App shell and accounts   | Shared theme CSS, account list and group totals, account creation                                                                                                                                                                                                                                                                                        | Main navigation, budget menu, account organization and close/reopen, mobile navigation, settings and shortcuts                                                                      |
-| Account register         | Legacy column order, payment/deposit split, cleared status toggles, search, pagination, inline editing, arrow-key navigation, and page-scoped bulk clearing for ordinary transactions; split creation and line editing; paired transfer creation and account changes; cleared-balance reconciliation; CSV statement import and single-step register undo | Spreadsheet-style field editing, range selection, more bulk actions, sorting and saved filters, payee creation, more statement formats and duplicate matching, multi-step undo/redo |
-| Budget                   | Month navigation, editable allocations, envelope moves and cover actions, category and group totals, envelope and tracking summaries                                                                                                                                                                                                                     | Goals                                                                                                                                                                               |
-| Reports and schedules    | Not ported                                                                                                                                                                                                                                                                                                                                               | Dashboard, reports and drilldowns, schedule list/create/edit/matching                                                                                                               |
-| Management               | Owner sign-in only                                                                                                                                                                                                                                                                                                                                       | Budget picker and file flows, settings, payees, tags, rules, onboarding                                                                                                             |
-| Server-dependent screens | Not ported                                                                                                                                                                                                                                                                                                                                               | Bank connection and sync, sharing and server management; track backend dependencies separately                                                                                      |
+| Surface                  | Astro status                                                                                                                                                                                                                                                              | Remaining parity work                                                                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App shell and accounts   | Shared theme CSS, account list and group totals, account creation                                                                                                                                                                                                         | Main navigation, budget menu, account organization and close/reopen, mobile navigation, settings and shortcuts                                                                                       |
+| Account register         | React SPA: creates and removes splits and paired transfers, imports statements with preview and duplicate matching, supports register undo/redo, and bulk-edits notes and cleared status when both sides of a transfer are selected.                                      | Full legacy import matching and rules, and broader mobile and bulk-action coverage.                                                                                                                  |
+| Budget                   | Month navigation, allocations, moves and covers, category/group management, prior-month copy, running spending averages, zeroing, carryover controls, and holds.                                                                                                          | Goal templates and full desktop/mobile visual and workflow verification.                                                                                                                             |
+| Reports and schedules    | Net Worth and Cash Flow read D1; dashboard widget layout and reference validation; schedule editing, recurrence previews, skip and restart, posting on the scheduled date or today, and catch-up for ordinary entries, paired transfers, and balanced fixed-amount splits | Browser verification of custom report drilldowns and saved filters; unsupported report calculations, creating split schedule rules in the SPA, non-fixed split actions, and broader browser coverage |
+| Management               | Owner sign-in, D1-backed budget preferences, payee edits and merges, and tag management.                                                                                                                                                                                  | Budget picker and file flows, rules, onboarding, and management browser coverage.                                                                                                                    |
+| Server-dependent screens | Deferred by scope.                                                                                                                                                                                                                                                        | Bank sync, sharing, and multi-user parity.                                                                                                                                                           |
 
 ## Budget grid
 
@@ -24,8 +24,27 @@ references. The original Actual demo and the imported D1 copy agree for
 January 2017 on the envelope summary, grid totals and sampled category
 rows. The D1 and Actual spreadsheet tests verify matching totals in both
 modes on an equivalent fixture with a year boundary, overspending with and
-without carryover, split activity, and an off-budget transfer. Tracking mode
-has not yet been visually compared with the original app.
+without carryover, split activity, and an off-budget transfer.
+
+### Tracking budget visual comparison
+
+Compared January 2017 in the React demo and an isolated Astro/D1 copy of the
+same demo data, both in tracking mode. Inspected desktop (1280 × 800) and
+mobile (390 × 844) in light, dark, and midnight. Theme palettes, account
+balances, and sampled expense rows agreed, but the layouts are not at parity:
+
+- Desktop: React shows Income, Expenses, and Projected savings in a summary
+  card above the grid. Astro places summary figures in the table header and
+  uses a different month picker and column layout. React labels the spending
+  column **Spent**; Astro labels it **Activity**.
+- Mobile: React uses a compact month header, an overspending banner, and
+  bottom navigation. Astro puts the account list and theme controls before
+  the budget and uses a horizontally scrolling table, hiding columns until
+  the user scrolls.
+
+The next visual parity task is the mobile tracking budget: put the budget
+first and keep Budgeted, Spent, and Balance visible at narrow widths. The
+comparison did not change screenshot baselines or the default D1 database.
 
 Allocation edits update the current month and the following month’s carried
 balance. Envelope category-to-category moves update both allocations in one

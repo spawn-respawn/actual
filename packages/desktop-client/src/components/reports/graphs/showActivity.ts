@@ -53,7 +53,8 @@ export function showActivity({
       ? 'dayFromDate'
       : (((ReportOptions.intervalMap.get(interval) || 'Day').toLowerCase() +
           'FromDate') as 'dayFromDate' | 'monthFromDate' | 'yearFromDate');
-  const isDateOp = interval === 'Weekly' || type !== 'time';
+  // Use the report's actual bounds when available, including partial months.
+  const isDateOp = Boolean(endDate) || interval === 'Weekly' || type !== 'time';
   const drilldownFilter =
     field === 'category' && uncategorizedId === 'transfer'
       ? {
@@ -87,12 +88,13 @@ export function showActivity({
       value: isDateOp ? startDate : monthUtils[fromDate](startDate),
       type: 'date',
     },
-    isDateOp && {
-      field: 'date',
-      op: 'lte',
-      value: endDate,
-      options: { date: true },
-    },
+    isDateOp &&
+      endDate && {
+        field: 'date',
+        op: 'lte',
+        value: endDate,
+        options: { date: true },
+      },
     !(
       ['netAssets', 'netDebts'].includes(balanceTypeOp) ||
       (['totalTotals', 'totalBudgeted'].includes(balanceTypeOp) &&
@@ -101,6 +103,7 @@ export function showActivity({
       field: 'amount',
       op: 'gte',
       value: 0,
+      type: 'number',
       options: {
         type: 'number',
         inflow: !isOutFlow,

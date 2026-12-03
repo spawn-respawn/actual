@@ -11,6 +11,12 @@ const execFileAsync = promisify(execFile);
 const args = process.argv.slice(2).filter(arg => arg !== '--');
 const inputPath = args.find(arg => !arg.startsWith('--'));
 const isRemote = args.includes('--remote');
+const localState = process.env.ACTUAL_D1_STATE;
+const targetArgs = isRemote
+  ? ['--env', 'production']
+  : localState
+    ? ['--persist-to', resolve(localState)]
+    : [];
 const backupArgument = args.find(arg => arg.startsWith('--backup='));
 const backupPath = backupArgument?.slice('--backup='.length);
 
@@ -134,9 +140,7 @@ try {
     '--config',
     'wrangler.jsonc',
   ];
-  if (isRemote) {
-    wranglerArgs.push('--env', 'production');
-  }
+  wranglerArgs.push(...targetArgs);
 
   await execFileAsync('wrangler', wranglerArgs, {
     cwd: packageDirectory,
@@ -153,7 +157,7 @@ try {
       'wrangler.jsonc',
       '--json',
       isRemote ? '--remote' : '--local',
-      ...(isRemote ? ['--env', 'production'] : []),
+      ...targetArgs,
       '--command',
       `SELECT 'accounts' AS table_name, COUNT(*) AS count FROM budget_accounts;
        SELECT 'category_groups' AS table_name, COUNT(*) AS count FROM budget_category_groups;

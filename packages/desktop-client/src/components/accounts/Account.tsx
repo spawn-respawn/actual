@@ -47,6 +47,7 @@ import {
 } from '#accounts';
 import { markAccountRead } from '#accounts/accountsSlice';
 import * as reconciliation from '#accounts/reconciliation';
+import { isAstroBudget } from '#astro-budget-mode';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import type {
@@ -1095,8 +1096,15 @@ class AccountInternal extends PureComponent<
       this.lockTransactions(),
     );
 
-    const lastReconciled = new Date().getTime().toString();
-    this.props.onUpdateAccount({ ...account, last_reconciled: lastReconciled });
+    if (isAstroBudget) {
+      await this.refetchTransactions();
+    } else {
+      const lastReconciled = new Date().getTime().toString();
+      this.props.onUpdateAccount({
+        ...account,
+        last_reconciled: lastReconciled,
+      });
+    }
 
     this.setState(state => ({
       reconcileAmount: null,

@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 const args = process.argv.slice(2);
 const outputArgument = args.find(arg => !arg.startsWith('--'));
 const isRemote = args.includes('--remote');
+const localConfig = process.env.ACTUAL_D1_EXPORT_CONFIG;
 
 if (
   !outputArgument ||
@@ -33,7 +34,7 @@ const wranglerArgs = [
   '--output',
   outputPath,
   '--config',
-  'wrangler.jsonc',
+  !isRemote && localConfig ? resolve(localConfig) : 'wrangler.jsonc',
 ];
 if (isRemote) {
   wranglerArgs.push('--env', 'production');

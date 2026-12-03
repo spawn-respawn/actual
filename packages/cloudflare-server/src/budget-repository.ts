@@ -1,3 +1,5 @@
+import { changeRegisterTransactions } from './register-transactions';
+
 export type BudgetTransaction = {
   id: string;
   accountId: string | null;
@@ -280,6 +282,10 @@ export type TransactionChanges = {
 export type TransactionUpdate = {
   id: string;
   sortOrder?: number | null;
+  isParent?: boolean;
+  isChild?: boolean;
+  financialId?: string | null;
+  importedDescription?: string | null;
 } & TransactionPatch;
 
 type TransactionRow = {
@@ -628,11 +634,11 @@ export class D1BudgetRepository {
     if (totalChanges > 90) {
       throw new Error('Transaction batches must contain 90 changes or fewer');
     }
+    if (browserRegister) {
+      return changeRegisterTransactions(this.database, changes);
+    }
     await this.assertRevision(changes.revision);
     await validateTransactionChanges(this.database, changes);
-    if (browserRegister) {
-      await validateOrdinaryRegisterChanges(this.database, changes);
-    }
 
     const statements = [
       ...deleted.map(transaction =>
@@ -1010,59 +1016,6 @@ function entityOperationCount(changes: BudgetEntityChanges): number {
       (changes.payeeMerges?.length ?? 0) +
       (changes.accountCloses?.length ?? 0),
   );
-}
-
-async function validateOrdinaryRegisterChanges(
-  database: D1Database,
-  changes: TransactionChanges,
-) {
-  const added = changes.added ?? [];
-  const updated = changes.updated ?? [];
-  const deleted = changes.deleted ?? [];
-  if (
-    added.some(
-      row =>
-        row.isParent ||
-        row.isChild ||
-        row.parentId ||
-        row.transferredId ||
-        row.startingBalanceFlag ||
-        row.pending,
-    ) ||
-    updated.some(row => row.parentId != null)
-  ) {
-    throw new Error(
-      'Transaction splits and transfers are not supported in this register',
-    );
-  }
-  const blocked = await database
-    .prepare(`
-    SELECT 1 FROM budget_transactions t
-    LEFT JOIN budget_accounts a ON a.id = t.account_id
-    LEFT JOIN budget_payees p ON p.id = t.payee_id
-    WHERE (t.id IN (SELECT value FROM json_each(?1)) AND
-      (t.is_parent = 1 OR t.is_child = 1 OR t.transferred_id IS NOT NULL OR
-       p.transfer_acct IS NOT NULL OR t.pending = 1 OR t.tombstone = 1 OR a.closed = 1))
-      OR t.id IN (SELECT value FROM json_each(?2))
-    UNION ALL
-    SELECT 1 FROM budget_payees WHERE transfer_acct IS NOT NULL AND id IN (SELECT value FROM json_each(?3))
-    UNION ALL
-    SELECT 1 FROM budget_accounts WHERE closed = 1 AND id IN (SELECT value FROM json_each(?4))
-    LIMIT 1
-  `)
-    .bind(
-      JSON.stringify([...updated, ...deleted].map(row => row.id)),
-      JSON.stringify(added.map(row => row.id)),
-      JSON.stringify([...added, ...updated].map(row => row.payeeId)),
-      JSON.stringify([...added, ...updated].map(row => row.accountId)),
-    )
-    .first();
-  if (blocked) {
-    throw new Error('Transaction cannot be changed in this register');
-  }
-  for (const row of [...added, ...updated]) {
-    validatePatch(row);
-  }
 }
 
 async function validateTransactionChanges(

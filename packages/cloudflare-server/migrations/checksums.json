@@ -9,5 +9,6 @@
   "0008_budget_mutation_revisions.sql": "2dc70c36bd0f800bb3801b14e66863ccdec5ac660ca133195d07a52eea3d3782",
   "0009_budget_activity.sql": "d55c2afdd97f41d90d7f9fd8b6ccc6361c7b080dadd179e48b59f0358e515312",
   "0010_statement_imports.sql": "4eb897dbc73ad95fb50875ee07ef7a8faf2a596d4624e78513f2ffed2e0eed4d",
-  "0011_register_undo.sql": "b686fdaf265895743f25ec0b02127b0395bda47aa5b6acdb435a136a4b5b4fa3"
+  "0011_register_undo.sql": "b686fdaf265895743f25ec0b02127b0395bda47aa5b6acdb435a136a4b5b4fa3",
+  "0012_register_history.sql": "b1c9a82e187fa55482f3a8a0e3d81adebc2d3578b9e2e21bb7c8ace56bad88cd"
 }

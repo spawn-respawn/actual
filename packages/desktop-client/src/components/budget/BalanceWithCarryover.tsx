@@ -275,7 +275,7 @@ export function BalanceWithCarryover({
             )}
           </Tooltip>
 
-          {carryoverValue && (
+          {Boolean(carryoverValue) && (
             <CarryoverIndicatorComponent
               style={{ color: theme[getAmountColor(balanceValue)] }}
             />

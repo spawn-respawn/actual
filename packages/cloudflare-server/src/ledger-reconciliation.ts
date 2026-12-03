@@ -39,7 +39,7 @@ export async function reconcileLedgerAccount(
         SELECT 1 FROM budget_transactions WHERE account_id = ?1 AND tombstone = 0 AND pending = 0
           AND is_child = 0 AND cleared = 1 AND reconciled = 0 AND date <= ?2
       )`)
-      .bind(account, date, balance, new Date().toISOString(), revision),
+      .bind(account, date, balance, String(Date.now()), revision),
     db
       .prepare(`WITH roots AS MATERIALIZED (
       SELECT id FROM budget_transactions WHERE account_id = ?1 AND tombstone = 0 AND pending = 0

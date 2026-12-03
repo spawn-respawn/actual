@@ -20,6 +20,10 @@ export const onRequest: MiddlewareHandler = async (
   // requests must retain their own status codes and content types.
   const path = url.pathname;
   const firstSegment = path.split('/')[1];
+  const hosted = bindings.ENVIRONMENT === 'production';
+  if (hosted && (path === '/' || path === '/index.html')) {
+    return redirect('/d1/budget', 303);
+  }
   // Keep the owner's existing Astro sign-in and ledger month URLs reachable.
   if (/^\/budget\/\d{4}-\d{2}\/?$/.test(path)) return next();
   if (firstSegment === 'd1') {
@@ -46,14 +50,21 @@ export const onRequest: MiddlewareHandler = async (
     return next();
   }
 
+  if (hosted && firstSegment !== 'd1') {
+    return redirect('/d1/budget', 303);
+  }
+
   const assets: { ASSETS?: Fetcher } = env;
   if (!assets.ASSETS) {
     return new Response('Browser assets unavailable', { status: 503 });
   }
 
-  const shell = await assets.ASSETS.fetch(new URL('/', url), {
-    method: request.method,
-  });
+  const shell = await assets.ASSETS.fetch(
+    new URL(hosted ? '/index.html' : '/', url),
+    {
+      method: request.method,
+    },
+  );
   if (!shell.ok) {
     return new Response('Browser assets unavailable', { status: 503 });
   }

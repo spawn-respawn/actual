@@ -61,15 +61,35 @@ Cash Flow reports read D1 balances and transactions. Custom report definitions,
 saved filters, and dashboard pages and widget layouts can be read and changed in
 D1; report widgets that use unsupported transaction calculations are not yet
 available. Schedules can be created, edited, completed, and deleted from the
-original desktop and mobile UI. Eligible one-time transactions can be posted
-manually; schedules marked for automatic posting are posted when the schedule
-list is loaded. Simple daily, weekly, monthly, and yearly recurrence advances
-after a post. Complex recurrence patterns and missed-occurrence catch-up are not
-supported. Do not use this preview for a production cutover.
+original desktop and mobile UI. Recurrence previews and posting use Actual's
+daily, weekly, monthly, and yearly rules, including monthly patterns, weekend
+adjustments, and recurrence end limits. Eligible transactions can be posted
+manually on their scheduled date.
 
-Creating or removing splits and transfers, category reordering and deletion
-workflows, automated budgeting, and undo are not connected in the SPA.
-Do not use this preview for a production cutover.
+The Astro Worker has a Cloudflare Cron Trigger every 15 minutes. It checks
+automatic schedules against the UTC calendar date, posts due and missed
+occurrences in bounded batches, and continues any backlog on subsequent
+invocations. Listing schedules is read-only. The trigger needs the same
+`DB` binding as the Astro web app; do not enable it on a database the legacy
+app can still write to. If deploying with a custom Worker configuration, carry
+over the Astro Worker entry point and the cron trigger from
+`wrangler.astro.jsonc`. Posting supports paired transfers between open accounts
+and existing split schedule rules whose fixed amounts add up to the transaction
+total. Creating split rules in the SPA and posting formula-based splits are not
+supported yet.
+
+The React budget supports category reordering and reassignment, copying and
+zeroing allocations, spending averages, carryover controls, and holding funds.
+The register supports sorting and cleared-balance reconciliation. Budget
+preferences, payee changes and tags are stored in D1. The React register
+can create and delete splits and paired transfers. Its statement import
+dialog supports CSV/TSV, QIF, OFX/QFX, and CAMT XML. Duplicate matching uses
+bank IDs or exact date, amount, and payee. Apply migration
+`0012_register_history.sql` before starting the updated app. Register undo
+and redo retain up to 50 actions; unrelated budget writes invalidate the
+current history to prevent undo from overwriting newer changes. Goal templates,
+rules, and browser file management still need SPA work. Bank sync and multi-user
+parity remain deferred. Do not use this preview for a production cutover.
 
 Use `build:astro` (without `-spa`) for the standalone D1 ledger instead.
 To run the SPA smoke test, set `ACTUAL_ASTRO_SPA_TEST_URL` and `E2E_START_URL`
@@ -194,7 +214,17 @@ See the [UI parity tracker](ASTRO-UI-PARITY.md) for remaining workflows.
 
 For an isolated write test, initialize a separate database with
 `migrations:local --persist-to /absolute/test/state` and start Astro with
-`ACTUAL_D1_STATE=/absolute/test/state`.
+`ACTUAL_D1_STATE=/absolute/test/state`. `import:sqlite` and `restore:d1`
+also honor `ACTUAL_D1_STATE` for local operations.
+
+For an isolated backup and restore rehearsal, set `ACTUAL_D1_EXPORT_CONFIG`
+to a temporary Wrangler config with the same local D1 binding and database
+ID. Wrangler export reads `.wrangler/state` relative to that config; link
+that directory to your isolated state. Restore into a **fresh** state
+path, not over an initialized database. The local restore prepares the
+schema before inserting data and keeps the original verified backup intact.
+Compare account balances and counts and run `PRAGMA foreign_key_check`
+against the restored database before using it.
 
 ## Run the checkpointed React client locally (D1 only)
 
@@ -230,7 +260,7 @@ npm exec -- wrangler d1 create actual-cloudflare-server
 ```
 
 Replace the production `database_id` in `wrangler.jsonc`, then apply the
-migrations and secret. The production token must be at least 32 characters and
+migrations and secret. The production token must be at least 16 characters and
 must not be committed:
 
 ```bash

@@ -6,8 +6,23 @@ import { applySecurityHeaders } from '../src/security-headers';
 describe('loadRuntimeConfig', () => {
   it('requires the single-user token in production', () => {
     expect(() => loadRuntimeConfig({ ENVIRONMENT: 'production' })).toThrow(
-      'SINGLE_USER_TOKEN must be at least 32 characters in production',
+      'SINGLE_USER_TOKEN must be at least 16 characters in production',
     );
+  });
+
+  it('accepts 16-character owner tokens but rejects 15-character tokens', () => {
+    expect(
+      loadRuntimeConfig({
+        ENVIRONMENT: 'production',
+        SINGLE_USER_TOKEN: 'x'.repeat(16),
+      }),
+    ).toEqual({ isProduction: true });
+    expect(() =>
+      loadRuntimeConfig({
+        ENVIRONMENT: 'production',
+        SINGLE_USER_TOKEN: 'x'.repeat(15),
+      }),
+    ).toThrow(/at least 16 characters/);
   });
 
   it('rejects unsupported environments', () => {

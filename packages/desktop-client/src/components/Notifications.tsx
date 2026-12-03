@@ -198,6 +198,8 @@ function Notification({
   return (
     <animated.div
       role="alert"
+      inert={!isInteractive}
+      aria-hidden={!isInteractive}
       style={{
         position: 'absolute',
         bottom: 0,

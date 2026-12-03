@@ -26,9 +26,24 @@ export const GET: APIRoute = async context => {
     `).all();
     return json({ data: results });
   }
+  if (kind === 'orphaned-payees') {
+    const { results } = await DB.prepare(`
+      SELECT p.id FROM budget_payees p
+      WHERE p.tombstone = 0 AND p.transfer_acct IS NULL
+        AND NOT EXISTS (SELECT 1 FROM budget_transactions t WHERE t.payee_id = p.id AND t.tombstone = 0)
+        AND NOT EXISTS (SELECT 1 FROM budget_records r,
+          json_tree(json_extract(r.row_json, '$.conditions')) condition
+          WHERE r.table_name = 'rules' AND coalesce(json_extract(r.row_json, '$.tombstone'), 0) = 0
+            AND condition.atom = p.id)
+    `).all();
+    return json({ data: results });
+  }
   if (kind === 'payees') {
     const { results } = await DB.prepare(`
-      SELECT id, name, transfer_acct, favorite FROM budget_payees WHERE tombstone = 0 ORDER BY name, id
+      SELECT p.id, coalesce(a.name, p.name) AS name, p.transfer_acct, p.favorite, p.learn_categories, p.category
+      FROM budget_payees p LEFT JOIN budget_accounts a ON a.id = p.transfer_acct AND a.tombstone = 0
+      WHERE p.tombstone = 0 AND (p.transfer_acct IS NULL OR a.id IS NOT NULL)
+      ORDER BY p.transfer_acct IS NOT NULL, name COLLATE NOCASE, p.id
     `).all();
     return json({ data: results });
   }
@@ -65,8 +80,10 @@ export const GET: APIRoute = async context => {
     WITH matched AS (
     SELECT t.id, t.date, t.sort_order, t.amount
     FROM budget_transactions t JOIN budget_accounts a ON a.id = t.account_id AND a.tombstone = 0
-    LEFT JOIN budget_payees p ON p.id = t.payee_id
-    LEFT JOIN budget_accounts pa ON pa.id = p.transfer_acct
+    LEFT JOIN budget_records pm ON pm.table_name = 'payee_mapping' AND pm.record_key = t.payee_id
+    LEFT JOIN budget_payees p ON p.id = coalesce(json_extract(pm.row_json, '$.targetId'), t.payee_id) AND p.tombstone = 0
+    LEFT JOIN budget_transactions other ON other.id = t.transferred_id AND other.tombstone = 0
+    LEFT JOIN budget_accounts pa ON pa.id = coalesce(other.account_id, p.transfer_acct)
     LEFT JOIN budget_categories c ON c.id = t.category_id
     WHERE t.tombstone = 0 AND t.pending = 0 AND t.is_child = 0 AND t.date IS NOT NULL
       AND (?1 IS NULL OR t.account_id = ?1)
@@ -75,8 +92,8 @@ export const GET: APIRoute = async context => {
       AND (?3 IS NULL OR a.closed = ?3)
       AND (?4 IS NULL OR t.cleared = ?4)
       AND (?5 IS NULL OR t.reconciled = ?5)
-      AND (?10 = 0 OR (t.category_id IS NULL AND t.is_parent = 0 AND
-        (p.transfer_acct IS NULL OR pa.offbudget = 1)))
+      AND (?10 = 0 OR (a.offbudget = 0 AND t.category_id IS NULL AND t.is_parent = 0 AND
+        (coalesce(other.account_id, p.transfer_acct) IS NULL OR pa.offbudget = 1)))
       AND (?6 = '' OR instr(lower(coalesce(p.name, pa.name, t.description, t.imported_description, '')), lower(?6)) > 0
         OR instr(lower(coalesce(t.notes, '')), lower(?6)) > 0
         OR instr(lower(coalesce(c.name, '')), lower(?6)) > 0

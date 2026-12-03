@@ -13,6 +13,7 @@ import type {
 } from '@actual-app/core/types/models';
 import { t } from 'i18next';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { aqlQuery } from '#queries/aqlQuery';
 
 export async function lockTransactions(accountId: AccountEntity['id']) {
@@ -84,6 +85,19 @@ export async function finishReconciliation(
   reconcileAmount: number | null,
   lock: () => Promise<void> = () => lockTransactions(accountId),
 ) {
+  if (isAstroBudget) {
+    const response = await fetch('/api/budget/reconcile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account: accountId,
+        balance: reconcileAmount ?? 0,
+      }),
+    });
+    if (!response.ok) throw new Error(t('Could not reconcile account'));
+    return;
+  }
+
   const cleared = await getClearedBalance(accountId);
   const targetDiff = (reconcileAmount ?? 0) - cleared;
 

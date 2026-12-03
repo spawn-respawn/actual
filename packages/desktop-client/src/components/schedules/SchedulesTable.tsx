@@ -167,29 +167,26 @@ function ScheduleRow({
   const buttonRef = useRef(null);
 
   const status = statuses.get(schedule.id);
+  const cannotPost =
+    isAstroBudget &&
+    (schedule.completed ||
+      status === 'paid' ||
+      !schedule._account ||
+      !schedule.next_date ||
+      !schedule._date);
   useContextMenu({
     triggerRef: rowRef,
     items: !minimal
       ? [
           {
             name: 'post-transaction',
-            hidden:
-              isAstroBudget &&
-              (schedule.completed ||
-                status === 'paid' ||
-                !schedule._account ||
-                typeof schedule._date !== 'string' ||
-                !schedule._date ||
-                typeof schedule._amount !== 'number' ||
-                schedule._actions.some(
-                  action => action.op !== 'link-schedule',
-                )),
+            hidden: cannotPost,
             text: t('Post transaction'),
             onClick: () => onAction('post-transaction', schedule.id),
           },
           {
             name: 'post-transaction-today',
-            hidden: isAstroBudget,
+            hidden: cannotPost,
             text: t('Post transaction today'),
             onClick: () => onAction('post-transaction-today', schedule.id),
           },
@@ -197,13 +194,16 @@ function ScheduleRow({
             name: 'restart',
             text: t('Restart'),
             onClick: () => onAction('restart', schedule.id),
-            hidden: isAstroBudget || status !== 'completed',
+            hidden: status !== 'completed',
           },
           {
             name: 'skip',
             text: t('Skip next scheduled date'),
             onClick: () => onAction('skip', schedule.id),
-            hidden: isAstroBudget || status === 'completed',
+            hidden:
+              status === 'completed' ||
+              (isAstroBudget &&
+                (!schedule.next_date || typeof schedule._date !== 'object')),
           },
           {
             name: 'complete',

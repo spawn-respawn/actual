@@ -238,6 +238,26 @@ async function physicalCte(
     ) {
       return 'COALESCE((SELECT __accounts.name FROM budget_accounts __accounts WHERE __accounts.id = budget_payees.transfer_acct AND COALESCE(__accounts.tombstone, 0) = 0), budget_payees.name) AS "name"';
     }
+    if (
+      table === 'transactions' &&
+      fieldName === 'payee' &&
+      columns.has('payee_id')
+    ) {
+      const linkedPayee = columns.has('transferred_id')
+        ? `(SELECT p.id FROM budget_transactions other JOIN budget_payees p ON p.transfer_acct = other.account_id AND p.tombstone = 0
+          WHERE other.id = budget_transactions.transferred_id AND other.tombstone = 0 ORDER BY p.id LIMIT 1)`
+        : 'NULL';
+      return `COALESCE((SELECT json_extract(m.row_json, '$.targetId') FROM budget_records m
+        WHERE m.table_name = 'payee_mapping' AND m.record_key = budget_transactions.payee_id), payee_id, ${linkedPayee}) AS payee`;
+    }
+    if (
+      table === 'transactions' &&
+      fieldName === 'category' &&
+      columns.has('category_id')
+    ) {
+      return `CASE WHEN is_parent = 1 THEN NULL ELSE COALESCE((SELECT json_extract(m.row_json, '$.transferId') FROM budget_records m
+        WHERE m.table_name = 'category_mapping' AND m.record_key = budget_transactions.category_id), category_id) END AS category`;
+    }
     if (table === 'transactions' && fieldName === 'parent_id') {
       return columns.has('parent_id')
         ? 'CASE WHEN is_child = 1 THEN parent_id ELSE NULL END AS parent_id'

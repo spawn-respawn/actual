@@ -11,6 +11,7 @@ import type {
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import {
   useBudgetActions,
   useDeleteCategoryGroupMutation,
@@ -141,6 +142,14 @@ export function Budget() {
         type: 'date',
       },
     ];
+    if (isAstroBudget) {
+      filterConditions.push({
+        field: 'account',
+        op: 'onBudget',
+        value: null,
+        type: 'id',
+      });
+    }
     void navigate('/accounts', {
       state: {
         goBack: true,

@@ -207,9 +207,9 @@ export function FinancesApp() {
       <View style={{ height: '100%' }}>
         <RouterBehaviors />
         <ContextMenu />
+        <GlobalKeys />
         {!isAstroBudget && (
           <>
-            <GlobalKeys />
             <CommandBar />
             <TourAutoOffer />
             <Tour />
@@ -261,7 +261,7 @@ export function FinancesApp() {
                   {isNarrowWidth && <MobilePageHeaderSlot />}
 
                   {isAstroBudget &&
-                  !/^\/(?:budget\/?$|accounts(?:\/[^/]+)?\/?$|reports(?:\/.*)?\/?$|schedules\/?$|$)/.test(
+                  !/^\/(?:budget|settings|tags|(?:categories|transactions)\/[^/]+|(?:accounts|payees|schedules)(?:\/[^/]+)?|reports(?:\/.*)?)?\/?$/.test(
                     location.pathname,
                   ) ? (
                     <PageUnavailable />

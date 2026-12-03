@@ -2,7 +2,12 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { postOneTimeSchedule, saveSchedule } from '#server/schedule-post';
+import {
+  changeScheduleOccurrence,
+  postOneTimeSchedule,
+  previewScheduleDates,
+  saveSchedule,
+} from '#server/schedule-post';
 
 export const PATCH: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
@@ -31,13 +36,34 @@ export const PATCH: APIRoute = async context => {
     input.id.length > 256 ||
     (input.action !== 'complete' &&
       input.action !== 'delete' &&
-      input.action !== 'post-transaction')
+      input.action !== 'post-transaction' &&
+      input.action !== 'post-transaction-today' &&
+      input.action !== 'restart' &&
+      input.action !== 'skip')
   ) {
     return new Response(null, { status: 400 });
   }
-  if (input.action === 'post-transaction') {
+  if (input.action === 'skip' || input.action === 'restart') {
     return new Response(null, {
-      status: (await postOneTimeSchedule(DB, input.id)) ? 204 : 409,
+      status: (await changeScheduleOccurrence(DB, input.id, input.action))
+        ? 204
+        : 409,
+    });
+  }
+  if (
+    input.action === 'post-transaction' ||
+    input.action === 'post-transaction-today'
+  ) {
+    return new Response(null, {
+      status: (await postOneTimeSchedule(
+        DB,
+        input.id,
+        new Date(),
+        false,
+        input.action === 'post-transaction-today',
+      ))
+        ? 204
+        : 409,
     });
   }
   const [, , updated] = await DB.batch([
@@ -72,6 +98,28 @@ export const PATCH: APIRoute = async context => {
   return new Response(null, { status: updated.meta.changes ? 204 : 404 });
 };
 
+export const POST: APIRoute = async context => {
+  const { DB, SINGLE_USER_TOKEN } = bindings;
+  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
+    return new Response(null, { status: 503 });
+  }
+  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
+  if (status !== 200) return new Response(null, { status });
+  const input: unknown = await context.request.json().catch(() => null);
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    !('config' in input) ||
+    !('count' in input)
+  ) {
+    return new Response(null, { status: 400 });
+  }
+  const dates = previewScheduleDates(input.config, input.count);
+  return dates
+    ? Response.json({ result: dates })
+    : new Response(null, { status: 400 });
+};
+
 export const GET: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
   if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
@@ -79,32 +127,6 @@ export const GET: APIRoute = async context => {
   }
   const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
   if (status !== 200) return new Response(null, { status });
-
-  const { results: automaticSchedules } = await DB.prepare(`
-    SELECT s.record_key AS id,
-      CASE WHEN json_extract(n.row_json, '$.local_next_date_ts') = json_extract(n.row_json, '$.base_next_date_ts')
-        THEN json_extract(n.row_json, '$.local_next_date') ELSE json_extract(n.row_json, '$.base_next_date') END AS next_date
-    FROM budget_records s JOIN budget_records n ON n.table_name = 'schedules_next_date'
-      AND json_extract(n.row_json, '$.schedule_id') = s.record_key
-    WHERE s.table_name = 'schedules' AND json_extract(s.row_json, '$.posts_transaction') = 1
-      AND coalesce(json_extract(s.row_json, '$.completed'), 0) = 0
-      AND coalesce(json_extract(s.row_json, '$.tombstone'), 0) = 0
-      AND coalesce(json_extract(n.row_json, '$.tombstone'), 0) = 0
-      AND CASE WHEN json_extract(n.row_json, '$.local_next_date_ts') = json_extract(n.row_json, '$.base_next_date_ts')
-        THEN json_extract(n.row_json, '$.local_next_date') ELSE json_extract(n.row_json, '$.base_next_date') END <= ?
-    ORDER BY next_date LIMIT 100
-  `)
-    .bind(Number(new Date().toISOString().slice(0, 10).replaceAll('-', '')))
-    .all<{ id: string; next_date: number }>();
-  for (const scheduled of automaticSchedules) {
-    await postOneTimeSchedule(
-      DB,
-      scheduled.id,
-      new Date(
-        `${String(scheduled.next_date).replace(/^(\\d{4})(\\d{2})(\\d{2})$/, '$1-$2-$3')}T00:00:00Z`,
-      ),
-    );
-  }
 
   const { results } = await DB.prepare(`
     WITH schedule_rows AS (

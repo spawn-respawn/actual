@@ -4,7 +4,8 @@
   // Local prototype: do not expose it on a workers.dev or preview URL.
   "workers_dev": false,
   "preview_urls": false,
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  "main": "./astro/worker.ts",
+  "triggers": { "crons": ["*/15 * * * *"] },
   "compatibility_date": "2026-07-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {

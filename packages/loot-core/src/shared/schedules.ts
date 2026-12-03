@@ -1,5 +1,4 @@
 // @ts-strict-ignore
-import type { IRuleOptions } from '@rschedule/core';
 import * as d from 'date-fns';
 
 import { Condition } from '#server/rules';
@@ -7,6 +6,8 @@ import type { RuleConditionEntity, ScheduleEntity } from '#types/models';
 
 import * as monthUtils from './months';
 import { q } from './query';
+
+export { recurConfigToRSchedule } from './schedule-recurrence';
 
 export const DEFAULT_UPCOMING_SCHEDULE_DAYS = '7';
 
@@ -190,66 +191,6 @@ export function getHasTransactionsQuery(schedules) {
   }
 
   return query.filter({ $or: filters });
-}
-
-type ScheduleRuleOptions = IRuleOptions & {
-  frequency: string;
-  interval?: number;
-  byHourOfDay?: number[];
-};
-
-export function recurConfigToRSchedule(config) {
-  const base: ScheduleRuleOptions = {
-    start: monthUtils.parseDate(config.start),
-    frequency: config.frequency.toUpperCase(),
-    byHourOfDay: [12],
-  };
-
-  if (config.interval) {
-    base.interval = config.interval;
-  }
-
-  switch (config.endMode) {
-    case 'after_n_occurrences':
-      base.count = config.endOccurrences;
-      break;
-    case 'on_date':
-      base.end = monthUtils.parseDate(config.endDate);
-      break;
-    default:
-      break;
-  }
-
-  const abbrevDay = name => name.slice(0, 2).toUpperCase();
-
-  switch (config.frequency) {
-    case 'daily':
-      // Nothing to do
-      return [base];
-    case 'weekly':
-      // Nothing to do
-      return [base];
-    case 'monthly':
-      if (config.patterns && config.patterns.length > 0) {
-        const days = config.patterns.filter(p => p.type === 'day');
-        const dayNames = config.patterns.filter(p => p.type !== 'day');
-
-        return [
-          days.length > 0 && { ...base, byDayOfMonth: days.map(p => p.value) },
-          dayNames.length > 0 && {
-            ...base,
-            byDayOfWeek: dayNames.map(p => [abbrevDay(p.type), p.value]),
-          },
-        ].filter(Boolean);
-      } else {
-        // Nothing to do
-        return [base];
-      }
-    case 'yearly':
-      return [base];
-    default:
-      throw new Error('Invalid recurring date config');
-  }
 }
 
 export function extractScheduleConds(conditions) {

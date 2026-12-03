@@ -94,6 +94,9 @@ export function Schedules() {
     if (
       action === 'complete' ||
       action === 'delete' ||
+      action === 'skip' ||
+      action === 'restart' ||
+      action === 'post-transaction-today' ||
       action === 'post-transaction'
     ) {
       hostedAction.mutate({ id, action });

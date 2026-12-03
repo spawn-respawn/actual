@@ -52,6 +52,73 @@ test('serves the styled Actual budget on a direct SPA route', async ({
   expect(missingAsset.status()).toBe(404);
 });
 
+test('persists a setting in a new D1 browser session', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  await page.goto('/d1/settings');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const checkbox = page.getByRole('checkbox', { name: 'Hide decimal places' });
+  const original = await checkbox.isChecked();
+  const saved = page.waitForResponse(
+    response =>
+      response.url().endsWith('/api/budget/preferences') &&
+      response.request().method() === 'PUT',
+  );
+  await checkbox.click();
+  expect((await saved).status()).toBe(204);
+  await expect(checkbox).toBeChecked({ checked: !original });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const reopened = await context.newPage();
+    await reopened.goto('/d1/settings');
+    await reopened.getByLabel('Owner token').fill('development-token');
+    await reopened.getByRole('button', { name: 'Sign in' }).click();
+    await expect(
+      reopened.getByRole('checkbox', { name: 'Hide decimal places' }),
+    ).toBeChecked({ checked: !original });
+  } finally {
+    await context.close();
+    const restored = page.waitForResponse(
+      response =>
+        response.url().endsWith('/api/budget/preferences') &&
+        response.request().method() === 'PUT',
+    );
+    await checkbox.click();
+    expect((await restored).status()).toBe(204);
+    await expect(checkbox).toBeChecked({ checked: original });
+  }
+});
+
+test('reopens the authenticated D1 budget at mobile width', async ({
+  page,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const workerRequests: string[] = [];
+  page.on('request', request => {
+    if (/browser-server|\.wasm(?:\?|$)/.test(request.url())) {
+      workerRequests.push(request.url());
+    }
+  });
+  await page.goto('/d1/budget');
+  const token = page.getByLabel('Owner token');
+  await token.fill('development-token');
+  await token.press('Enter');
+  await expect(
+    page.getByRole('link', { name: 'Schedules', exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('link', { name: 'Schedules', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Owner token')).not.toBeVisible();
+  expect(workerRequests).toEqual([]);
+});
+
 test('creates a D1 account and edits a transaction in the original React register', async ({
   page,
   baseURL,
@@ -103,6 +170,145 @@ test('creates a D1 account and edits a transaction in the original React registe
     account.transactionTableRow.filter({ hasText: 'Edited in D1' }),
   ).toBeVisible();
   await expect(account.accountBalance).toHaveText('9.13');
+});
+
+test('creates and removes split and transfer transactions in the React register', async ({
+  page,
+  request,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const destination = `Transfer destination ${randomUUID()}`;
+  const created = await request.post('/api/budget/accounts', {
+    headers: { Authorization: 'Bearer development-token' },
+    data: { name: destination, balance: 0, offBudget: false },
+  });
+  expect(created.status()).toBe(201);
+  const { id: destinationId } = await created.json();
+  await page.goto('/d1/budget');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const account = await new Navigation(page).createAccount({
+    name: `Linked entries ${randomUUID()}`,
+    balance: 0,
+    offBudget: false,
+  });
+  const source = page.url();
+  await account.createSplitTransaction([
+    { notes: 'New split', debit: '12.00' },
+    { debit: '5.00' },
+    { debit: '7.00' },
+  ]);
+  await expect(account.accountBalance).toHaveText('-12.00');
+  await account.createSingleTransaction({
+    payee: destination,
+    notes: 'New transfer',
+    debit: '4.00',
+  });
+  await expect(account.accountBalance).toHaveText('-16.00');
+  await page.goto(`/d1/accounts/${destinationId}`);
+  await expect(account.accountBalance).toHaveText('4.00');
+  await page.goto(source);
+  await account.transactionTableRow
+    .filter({ hasText: 'New transfer' })
+    .click({ button: 'right' });
+  await page.getByText('Delete', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(account.accountBalance).toHaveText('-12.00');
+  await account.transactionTableRow
+    .filter({ hasText: 'New split' })
+    .click({ button: 'right' });
+  await page.getByText('Delete', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(account.accountBalance).toHaveText('0.00');
+  await page.goto(`/d1/accounts/${destinationId}`);
+  await expect(account.accountBalance).toHaveText('0.00');
+});
+
+test('imports a CSV statement and replays the import in the D1 register', async ({
+  page,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  await page.goto('/d1/budget');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const account = await new Navigation(page).createAccount({
+    name: `Statement ${randomUUID()}`,
+    balance: 0,
+    offBudget: false,
+  });
+  const choose = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await (
+    await choose
+  ).setFiles({
+    name: 'statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Date,Payee,Amount\n2027-01-18,Statement store,-42.37\n',
+    ),
+  });
+  await page.getByRole('button', { name: /Import 1 transaction/ }).click();
+  await expect(account.accountBalance).toHaveText('-42.37');
+  await page.reload();
+  await expect(account.accountBalance).toHaveText('-42.37');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(account.accountBalance).toHaveText('0.00');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(account.accountBalance).toHaveText('-42.37');
+});
+
+test('applies a persisted D1 saved filter in the register after reload', async ({
+  page,
+  request,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const suffix = randomUUID();
+  const name = `Groceries ${suffix}`;
+  const matching = `Groceries trip ${suffix}`;
+  const excluded = `Hardware trip ${suffix}`;
+  await page.goto('/d1/budget');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByLabel('Owner token').press('Enter');
+  await new Navigation(page).createAccount({
+    name: `Filter account ${suffix}`,
+    balance: 0,
+    offBudget: false,
+  });
+  const account = new AccountPage(page);
+  await account.createSingleTransaction({ debit: '3.21', notes: matching });
+  await account.createSingleTransaction({ debit: '4.56', notes: excluded });
+  const filter = await request.post('/api/budget/filters', {
+    headers: { Authorization: 'Bearer development-token' },
+    data: {
+      action: 'create',
+      filter: {
+        name,
+        conditions: [
+          {
+            field: 'notes',
+            op: 'contains',
+            value: 'Groceries',
+            type: 'string',
+          },
+        ],
+        conditionsOp: 'and',
+      },
+    },
+  });
+  expect(filter.ok(), await filter.text()).toBe(true);
+  await page.reload();
+  await expect(
+    account.transactionTableRow.filter({ hasText: excluded }),
+  ).toBeVisible();
+  const savedFilter = await account.filterBy('Saved');
+  await page.getByText(name, { exact: true }).click();
+  await savedFilter.applyButton.click();
+  await expect(
+    account.transactionTableRow.filter({ hasText: matching }),
+  ).toBeVisible();
+  await expect(
+    account.transactionTableRow.filter({ hasText: excluded }),
+  ).not.toBeVisible();
 });
 
 test('renames, closes and reopens a D1 account after reloads', async ({
@@ -166,6 +372,201 @@ test('renames, closes and reopens a D1 account after reloads', async ({
     account.transactionTableRow.filter({ hasText: 'Debit' }),
   ).toBeVisible();
 });
+
+for (const layout of ['desktop', 'mobile'] as const) {
+  test(`bulk edits both sides of a D1 transfer on ${layout}`, async ({
+    page,
+    request,
+    browser,
+    baseURL,
+  }) => {
+    test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+    const mobile = layout === 'mobile';
+    const viewport = mobile
+      ? { width: 390, height: 844 }
+      : { width: 1280, height: 800 };
+    await page.setViewportSize(viewport);
+    const headers = { Authorization: 'Bearer development-token' };
+    const suffix = randomUUID();
+    const names = [`Source ${suffix}`, `Destination ${suffix}`];
+    const accounts: string[] = [];
+    for (const name of names) {
+      const response = await request.post('/api/budget/accounts', {
+        headers,
+        data: { name, balance: 0, offBudget: false },
+      });
+      expect(response.status()).toBe(201);
+      accounts.push((await response.json()).id);
+    }
+    const [source, destination] = accounts;
+    const payees = await request.get('/api/budget/register?kind=payees', {
+      headers,
+    });
+    expect(payees.ok()).toBe(true);
+    const { data }: { data: { id: string; transfer_acct: string }[] } =
+      await payees.json();
+    await page.goto('/d1/accounts');
+    await page.getByLabel('Owner token').fill('development-token');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByLabel('Owner token')).not.toBeVisible();
+    const id = randomUUID();
+    const fixture = await page.request.post('/api/budget/transactions/batch', {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        added: [
+          {
+            id,
+            accountId: source,
+            payeeId: data.find(payee => payee.transfer_acct === destination)
+              ?.id,
+            date: Number(
+              new Date().toISOString().slice(0, 10).replaceAll('-', ''),
+            ),
+            amount: -1234,
+            notes: `Original ${suffix}`,
+          },
+        ],
+      },
+    });
+    expect(fixture.status(), await fixture.text()).toBe(200);
+
+    const readPair = async () => {
+      const entries = [];
+      for (const account of accounts) {
+        const response = await request.get(
+          `/api/budget/register?account=${account}`,
+          { headers },
+        );
+        expect(response.ok()).toBe(true);
+        const {
+          data,
+        }: {
+          data: {
+            id: string;
+            transfer_id: string;
+            amount: number;
+            cleared: number;
+            notes: string;
+          }[];
+        } = await response.json();
+        const entry = data.find(row => row.transfer_id);
+        if (!entry) {
+          throw new Error('Expected a linked transfer in each account');
+        }
+        const { id, transfer_id, amount, cleared, notes } = entry;
+        entries.push({ id, transfer_id, amount, cleared, notes });
+      }
+      return entries;
+    };
+    const before = await readPair();
+    expect(before.map(row => row.amount)).toEqual([-1234, 1234]);
+    expect(before.map(row => row.transfer_id)).toEqual([
+      before[1].id,
+      before[0].id,
+    ]);
+
+    const account = new AccountPage(page);
+    const openRegister = async (registerPage: typeof page) => {
+      if (mobile) {
+        const allAccounts = registerPage.getByRole('button', {
+          name: 'View All accounts transactions',
+        });
+        await allAccounts.click();
+      }
+    };
+    await page.reload();
+    await openRegister(page);
+    if (mobile) {
+      const rows = page
+        .getByRole('option')
+        .filter({ hasText: `Original ${suffix}` });
+      await expect(rows).toHaveCount(2);
+      const debitRow = rows.filter({ hasText: names[1] });
+      const creditRow = rows.filter({ hasText: names[0] });
+      const bounds = await debitRow.boundingBox();
+      if (!bounds) {
+        throw new Error('Expected a visible transfer row');
+      }
+      await page.mouse.move(
+        bounds.x + bounds.width / 2,
+        bounds.y + bounds.height / 2,
+      );
+      await page.mouse.down();
+      await expect(page.getByText('1 transaction selected')).toBeVisible();
+      await page.mouse.up();
+      await creditRow.click();
+      await expect(page.getByText('2 transactions selected')).toBeVisible();
+    } else {
+      const rows = account.transactionTableRow.filter({
+        hasText: `Original ${suffix}`,
+      });
+      await expect(rows).toHaveCount(2);
+      for (const row of await rows.all()) {
+        await row.getByTestId('select').click();
+      }
+      await expect(account.selectButton).toHaveText('2 transactions');
+    }
+
+    const edit = async (field: 'Notes' | 'Cleared') => {
+      if (mobile) {
+        await page.getByRole('button', { name: 'Edit fields' }).click();
+        await page.getByRole('button', { name: field, exact: true }).click();
+      } else {
+        await account.clickSelectAction(
+          field === 'Notes' ? /^Notes\b/ : /^Cleared\b/,
+        );
+      }
+    };
+    const waitForBatch = () =>
+      page.waitForResponse(
+        response =>
+          response.url().endsWith('/api/budget/transactions/batch') &&
+          response.request().method() === 'POST',
+      );
+    const note = `Reviewed ${suffix}`;
+    await edit('Notes');
+    const notesSaved = waitForBatch();
+    const input = page.getByRole('dialog').getByRole('textbox');
+    await input.fill(note);
+    await input.press('Enter');
+    expect((await notesSaved).status()).toBe(200);
+    const noted = before.map(row => ({ ...row, notes: note }));
+    expect(await readPair()).toEqual(noted);
+
+    const clearedSaved = waitForBatch();
+    await edit('Cleared');
+    expect((await clearedSaved).status()).toBe(200);
+    const cleared = noted.map(row => ({ ...row, cleared: 1 }));
+    expect(await readPair()).toEqual(cleared);
+
+    if (mobile) {
+      const undo = page.getByRole('button', { name: 'Undo', exact: true });
+      await expect(undo).toHaveCount(1);
+      await undo.click();
+      await expect.poll(readPair).toEqual(noted);
+    } else {
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(readPair).toEqual(noted);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await expect.poll(readPair).toEqual(cleared);
+    }
+    await page.reload();
+    await expect(page.getByText(note, { exact: true })).toHaveCount(2);
+
+    const context = await browser.newContext({ baseURL, viewport });
+    try {
+      const reopened = await context.newPage();
+      await reopened.goto('/d1/accounts');
+      await reopened.getByLabel('Owner token').fill('development-token');
+      await reopened.getByRole('button', { name: 'Sign in' }).click();
+      await openRegister(reopened);
+      await expect(reopened.getByText(note, { exact: true })).toHaveCount(2);
+      expect(await readPair()).toEqual(mobile ? noted : cleared);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('edits a split line and both sides of a transfer in the React register', async ({
   page,
@@ -263,7 +664,7 @@ test('edits a split line and both sides of a transfer in the React register', as
   await row('First line').getByTestId('notes').click();
   const editor = page.locator('[data-testid="notes"] input:focus');
   const splitSaved = page.waitForResponse(response =>
-    response.url().endsWith('/api/budget/linked-entry'),
+    response.url().endsWith('/api/budget/transactions/batch'),
   );
   await editor.fill('Edited split line');
   await editor.press('Tab');
@@ -442,6 +843,74 @@ test('shows imported D1 schedules in the original React schedule list', async ({
   await expect(new AccountPage(page).transactionTableRow).toHaveCount(1);
 });
 
+test('skips, restarts and posts a recurring D1 schedule today', async ({
+  page,
+  request,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const headers = { Authorization: 'Bearer development-token' };
+  const name = `Skip test ${randomUUID()}`;
+  const account = await request.post('/api/budget/accounts', {
+    headers,
+    data: { name, balance: 0, offBudget: false },
+  });
+  expect(account.status()).toBe(201);
+  const { id } = await account.json();
+  const schedule = await request.patch('/api/budget/schedules', {
+    headers,
+    data: {
+      name,
+      posts_transaction: true,
+      conditions: [
+        { field: 'account', op: 'is', value: id },
+        { field: 'amount', op: 'is', value: -2500 },
+        {
+          field: 'date',
+          op: 'is',
+          value: { frequency: 'monthly', start: '2099-01-21' },
+        },
+      ],
+    },
+  });
+  expect(schedule.status(), await schedule.text()).toBe(201);
+  await page.goto('/d1/schedules');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const row = page.getByTestId('row').filter({ hasText: name });
+  await expect(row).toContainText('01/21/2099');
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Skip next scheduled date', { exact: true }).click();
+  await expect(row).toContainText('02/21/2099');
+  await page.reload();
+  await expect(row).toContainText('02/21/2099');
+  const register = await request.get(
+    `/api/budget/register?account=${id}&kind=count`,
+    { headers },
+  );
+  expect(register.ok()).toBe(true);
+  expect(await register.json()).toEqual({ data: 0 });
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Complete', { exact: true }).click();
+  await expect(row).not.toBeVisible();
+  await page.getByText('Show completed schedules').click();
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Restart', { exact: true }).click();
+  await expect(row).toContainText('01/21/2099');
+  await row.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Post transaction today', { exact: true }).click();
+  await expect(row).toContainText('02/21/2099');
+  const posted = await request.get(`/api/budget/register?account=${id}`, {
+    headers,
+  });
+  expect(posted.ok()).toBe(true);
+  expect((await posted.json()).data).toEqual([
+    expect.objectContaining({
+      amount: -2500,
+      date: Number(new Date().toISOString().slice(0, 10).replaceAll('-', '')),
+    }),
+  ]);
+});
+
 test('shows the D1 account balances in the original Net Worth report', async ({
   page,
 }) => {
@@ -552,6 +1021,62 @@ test('saves allocations and notes from the original Actual grid directly to D1',
   await page.reload();
   await expect(cell).toHaveText('42.37');
   expect(workerRequests).toEqual([]);
+
+  const account = await request.post('/api/budget/accounts', {
+    headers,
+    data: { name: `Spending ${randomUUID()}`, balance: 0, offBudget: false },
+  });
+  expect(account.status()).toBe(201);
+  const { id: accountId } = await account.json();
+  const date = Number(month.replace('-', '') + '02');
+  const origin = new URL(page.url()).origin;
+  const spending = await page.request.post('/api/budget/transactions/batch', {
+    headers: { Origin: origin },
+    data: {
+      added: [
+        {
+          id: randomUUID(),
+          accountId,
+          categoryId: id,
+          amount: -5000,
+          date,
+          notes: 'This month spending',
+        },
+        {
+          id: randomUUID(),
+          accountId,
+          categoryId: id,
+          amount: -100,
+          date: 19000101,
+          notes: 'Other month spending',
+        },
+        {
+          id: randomUUID(),
+          accountId,
+          amount: -200,
+          date,
+          notes: `Needs a category ${accountId}`,
+        },
+      ],
+    },
+  });
+  expect(spending.status(), await spending.text()).toBe(200);
+  await page.reload();
+  const overspent = row.getByTestId('balance').first();
+  await expect(overspent).toHaveText(/^-7\.63$/);
+  await row.getByTestId('category-month-spent').first().click();
+  await expect(page).toHaveURL(/\/d1\/accounts$/);
+  await expect(
+    page.getByText('This month spending', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Other month spending', { exact: true }),
+  ).toHaveCount(0);
+  await page.goto('/d1/categories/uncategorized');
+  await expect(
+    page.getByText(`Needs a category ${accountId}`, { exact: true }),
+  ).toBeVisible();
+  await page.goto('/d1/budget');
 
   const noteText = `D1 note ${randomUUID()}`;
   await budget.budgetSummary

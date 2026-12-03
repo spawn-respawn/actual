@@ -60,6 +60,44 @@ describe('D1 report query execution', () => {
     ]);
   });
 
+  it('resolves imported payee mappings before filtering uncategorized transfers', async () => {
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO budget_accounts VALUES ('savings', 'Savings', 0, 0, 1, 0)",
+      ),
+      DB.prepare(
+        "INSERT INTO budget_payees VALUES ('archived', 'Old', NULL, 1), ('to-savings', '', 'savings', 0)",
+      ),
+      DB.prepare(
+        `INSERT INTO budget_records VALUES ('payee_mapping', 'archived', '{"targetId":"to-savings"}')`,
+      ),
+      DB.prepare(
+        "UPDATE budget_transactions SET payee_id = 'archived' WHERE id = 'sep-1'",
+      ),
+      DB.prepare(
+        "INSERT INTO budget_transactions (id, account_id, amount, date, transferred_id) VALUES ('linked-leg', 'checking', -100, 20260910, 'linked-other'), ('linked-other', 'savings', 100, 20260910, 'linked-leg')",
+      ),
+      DB.prepare(
+        "INSERT INTO budget_payees VALUES ('to-checking', '', 'checking', 0)",
+      ),
+    ]);
+    const result = await executeAqlQuery(DB, {
+      table: 'transactions',
+      filterExpressions: [
+        {
+          category: null,
+          'account.offbudget': false,
+          $or: [
+            { 'payee.transfer_acct': null },
+            { 'payee.transfer_acct.offbudget': true },
+          ],
+        },
+      ],
+      selectExpressions: ['id'],
+    });
+    expect(result.data).toEqual([{ id: 'oct-1' }, { id: 'sep-2' }]);
+  });
+
   it('groups and filters transactions by transformed month', async () => {
     const result = await executeAqlQuery(DB, {
       table: 'transactions',

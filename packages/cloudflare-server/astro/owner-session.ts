@@ -1,5 +1,7 @@
 import type { APIContext } from 'astro';
 
+import { MIN_OWNER_TOKEN_LENGTH } from '#server/config';
+
 import type { bindings } from './bindings';
 
 export const sessionCookie = 'actual-d1-owner';
@@ -8,7 +10,8 @@ export function ownerConfigured(env: typeof bindings) {
   return Boolean(
     env.DB &&
     env.SINGLE_USER_TOKEN &&
-    (env.ENVIRONMENT === 'development' || env.SINGLE_USER_TOKEN.length >= 32),
+    (env.ENVIRONMENT === 'development' ||
+      env.SINGLE_USER_TOKEN.length >= MIN_OWNER_TOKEN_LENGTH),
   );
 }
 
