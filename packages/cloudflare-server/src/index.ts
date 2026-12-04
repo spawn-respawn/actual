@@ -1,3 +1,5 @@
+import { Effect, Logger, Schema } from 'effect';
+
 import {
   ADDITIONAL_BUDGET_TABLES,
   D1BudgetRepository,
@@ -9,10 +11,30 @@ import type {
   TransactionChanges,
   TransactionPatch,
 } from './budget-repository';
-import { loadRuntimeConfig } from './config';
+import { loadRuntimeConfig, RuntimeConfigError } from './config';
+import { runD1Query } from './effect-d1';
+import { InvalidHostedRequest, RevisionConflict } from './hosted-errors';
+import { JsonObject } from './hosted-schema';
 import { applySecurityHeaders } from './security-headers';
 
 const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
+const isRequestObject = Schema.is(JsonObject);
+const isImportId = Schema.is(Schema.NonEmptyString);
+const isSnapshotKey = Schema.is(
+  Schema.String.pipe(
+    Schema.startsWith('budgets/hosted-budget/snapshots/'),
+    Schema.maxLength(512),
+  ),
+);
+
+function logHostedFailure(message: string) {
+  Effect.runSync(
+    Effect.logError(message).pipe(
+      Effect.annotateLogs('service', 'hosted-api'),
+      Effect.provide(Logger.json),
+    ),
+  );
+}
 
 export { D1BudgetRepository } from './budget-repository';
 export type {
@@ -56,7 +78,7 @@ async function handleRequest(
   }
 
   try {
-    await env.DB.prepare('SELECT 1').first();
+    await runD1Query(env.DB, 'SELECT 1');
   } catch {
     return Response.json(
       { status: 'unhealthy' },
@@ -236,6 +258,12 @@ async function handleBudgetRequest(
       });
     }
   } catch (error) {
+    if (error instanceof InvalidHostedRequest) {
+      return Response.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof RevisionConflict) {
+      return Response.json({ error: error.message }, { status: 409 });
+    }
     if (error instanceof Error && error.message.startsWith('Transaction')) {
       return Response.json({ error: error.message }, { status: 400 });
     }
@@ -251,6 +279,8 @@ async function handleBudgetRequest(
     if (error instanceof Error && error.message.includes('must be')) {
       return Response.json({ error: error.message }, { status: 400 });
     }
+    // Do not log database errors or request data; they can contain budget data.
+    logHostedFailure('Unexpected budget request failure');
     return Response.json({ error: 'budget request failed' }, { status: 500 });
   }
 
@@ -386,29 +416,29 @@ function parseImportRequest(value: unknown): {
 }
 
 function parseImportCommitRequest(value: unknown): { importId: string } {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Import request must be an object');
+  if (!isRequestObject(value)) {
+    throw new InvalidHostedRequest({
+      message: 'Import request must be an object',
+    });
   }
-  const importId = (value as { importId?: unknown }).importId;
-  if (typeof importId !== 'string' || importId.length < 1) {
-    throw new Error('Import id is required');
+  if (!isImportId(value.importId)) {
+    throw new InvalidHostedRequest({ message: 'Import id is required' });
   }
-  return { importId };
+  return { importId: value.importId };
 }
 
 function parseSnapshotRestoreRequest(value: unknown): { key: string } {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Import snapshot request must be an object');
+  if (!isRequestObject(value)) {
+    throw new InvalidHostedRequest({
+      message: 'Import snapshot request must be an object',
+    });
   }
-  const key = (value as { key?: unknown }).key;
-  if (
-    typeof key !== 'string' ||
-    !key.startsWith('budgets/hosted-budget/snapshots/') ||
-    key.length > 512
-  ) {
-    throw new Error('Import snapshot key is invalid');
+  if (!isSnapshotKey(value.key)) {
+    throw new InvalidHostedRequest({
+      message: 'Import snapshot key is invalid',
+    });
   }
-  return { key };
+  return { key: value.key };
 }
 
 function parseSnapshot(value: unknown): BudgetSnapshot {
@@ -486,7 +516,12 @@ export async function serveHostedApi(
       await handleRequest(request, { ...env, DB }, route, browserRegister),
       config,
     );
-  } catch {
+  } catch (error) {
+    logHostedFailure(
+      error instanceof RuntimeConfigError
+        ? error.message
+        : 'Hosted API unavailable',
+    );
     return applySecurityHeaders(
       Response.json({ status: 'misconfigured' }, { status: 503 }),
       { isProduction: env.ENVIRONMENT === 'production' },

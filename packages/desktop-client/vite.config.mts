@@ -386,6 +386,12 @@ export default defineConfig(
                 globPatterns: [
                   '**/*.{js,css,html,txt,wasm,sql,sqlite,ico,png,woff2,webmanifest}',
                 ],
+                globIgnores: [
+                  '**/cash-flow-sqlite.worker-*.js',
+                  '**/astro-notes-opfs.worker-*.js',
+                  '**/astro-local-notes.*.chunk.js',
+                  '**/wa-sqlite-*.wasm',
+                ],
                 ignoreURLParametersMatching: [/^v$/],
                 navigateFallback: '/index.html',
                 maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10MB

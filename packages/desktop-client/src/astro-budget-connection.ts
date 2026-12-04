@@ -11,33 +11,20 @@ import type {
 } from '@actual-app/core/types/models';
 import type { GlobalPrefs } from '@actual-app/core/types/prefs';
 
-import {
-  clearAstroBudgetReads,
-  reuseAstroBudgetRead,
-} from './astro-budget-cache';
-import { groupRegisterRows, registerParams } from './astro-register-query';
+import { clearAstroBudgetReads } from './astro-budget-cache';
+import type * as BudgetReplica from './astro-budget-replica';
 import { registerChanges } from './astro-register-write';
+import { readAstroTransactions } from './astro-transaction-read';
 
-const aqlTables = new Set([
-  'transactions',
-  'payees',
-  'accounts',
-  'account_groups',
-  'categories',
-  'category_groups',
-  'cleanup_groups',
-  'schedules',
-  'rules',
-  'notes',
-  'preferences',
-  'transaction_filters',
-  'custom_reports',
-  'reflect_budgets',
-  'zero_budgets',
-  'dashboard_pages',
-  'dashboard',
-  'payee_locations',
-]);
+const recordReads = {
+  account_groups: 'account-groups',
+  cleanup_groups: 'cleanup-groups',
+  rules: 'rules',
+  preferences: 'preferences',
+  zero_budgets: 'envelope-allocations',
+  reflect_budgets: 'tracking-allocations',
+  payee_locations: 'payee-locations',
+} as const;
 
 type Amounts = { budgeted: number; balance: number; activity: number };
 type BudgetMonth = {
@@ -163,6 +150,33 @@ export function createAstroBudgetConnection() {
   const observedMonths = new Set<string>();
   let statementUpload: { path: string; contents: ArrayBuffer } | undefined;
   const currentMonth = getCurrentMonth();
+  const storageFlags = new URLSearchParams(window.location.search);
+  const supportsOpfs =
+    navigator.locks && typeof navigator.storage?.getDirectory === 'function';
+  const useReplica =
+    supportsOpfs && storageFlags.get('localFirstBudget') === '1';
+  const localNotes =
+    useReplica || (supportsOpfs && storageFlags.get('localFirstNotes') === '1')
+      ? () => import('./astro-local-notes')
+      : null;
+  const syncNotes = () => {
+    void localNotes?.()
+      .then(notes => notes.syncLocalNotes())
+      .catch(() => {
+        // Pending edits stay on disk; another reconnect or app launch can retry.
+      });
+  };
+  if (localNotes) {
+    channel.port1.addEventListener(
+      'close',
+      () => {
+        window.removeEventListener('online', syncNotes);
+      },
+      { once: true },
+    );
+    window.addEventListener('online', syncNotes);
+    syncNotes();
+  }
 
   function readMonth(month: string) {
     const cached = months.get(month);
@@ -215,12 +229,17 @@ export function createAstroBudgetConnection() {
       body: JSON.stringify(data),
     });
     clearAstroBudgetReads();
+    if (useReplica) {
+      await import('./astro-budget-replica')
+        .then(replica => replica.invalidateBudgetReplica())
+        .catch(() => undefined);
+    }
     const result = response.status === 204 ? null : await response.json();
     if (result?.handled === false) return result;
     if (tables.includes('transactions') || tables.includes('accounts')) {
       const cells = await Promise.allSettled(
         [...bindingQueries].map(async ([name, query]) => {
-          const { data } = await runRegisterQuery(query);
+          const { data } = await readAstroTransactions(query);
           return { name, value: typeof data === 'number' ? data : null };
         }),
       );
@@ -348,84 +367,64 @@ export function createAstroBudgetConnection() {
 
   async function readNote(id: unknown) {
     if (typeof id !== 'string') throw new Error('Missing note id');
+    if (localNotes) return (await localNotes()).readLocalNote(id);
     const response = await budgetRequest(`notes?id=${encodeURIComponent(id)}`);
     const { note }: { note: NoteEntity | null } = await response.json();
     return note;
   }
 
+  async function readAccountData<Result>(
+    params: URLSearchParams,
+    readLocal: (replica: typeof BudgetReplica) => Promise<Result>,
+  ): Promise<Result> {
+    if (useReplica) {
+      try {
+        return await readLocal(await import('./astro-budget-replica'));
+      } catch {
+        // If the opt-in replica is unavailable, read the canonical D1 data.
+      }
+    }
+    const response = await budgetRequest(`register?${params}`);
+    const body: { data: Result } = await response.json();
+    return body.data;
+  }
+
   const bindingQueries = new Map<string, Record<string, unknown>>();
-  function runAqlQuery(query: Record<string, unknown>) {
-    const body = JSON.stringify({ query });
-    return reuseAstroBudgetRead(`aql:${body}`, () => fetchAqlQuery(body));
-  }
-
-  async function fetchAqlQuery(body: string) {
-    const response = await fetch('/api/budget/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(
-        typeof error?.error === 'string'
-          ? error.error
-          : 'D1 report query failed',
-      );
-    }
-    return response.json() as Promise<{
-      data: unknown;
-      dependencies: string[];
-    }>;
-  }
-
-  async function runRegisterQuery(query: Record<string, unknown>) {
-    const grouped =
-      Array.isArray(query.groupExpressions) &&
-      query.groupExpressions.length > 0;
-    const tableOptions =
-      query.tableOptions && typeof query.tableOptions === 'object'
-        ? (query.tableOptions as Record<string, unknown>)
-        : {};
-    const nonInlineSplits =
-      tableOptions.splits != null && tableOptions.splits !== 'inline';
-    const selection = Array.isArray(query.selectExpressions)
-      ? query.selectExpressions
+  function projectMetadata(
+    rows: Array<Record<string, unknown>>,
+    args: Record<string, unknown>,
+  ) {
+    const filters = Array.isArray(args.filterExpressions)
+      ? args.filterExpressions
       : [];
-    const projected =
-      selection.length > 0 &&
-      !(selection.length === 1 && selection[0] === '*') &&
-      query.calculation !== true;
-    const sorted =
-      Array.isArray(query.orderExpressions) &&
-      query.orderExpressions.length > 0;
-    if (grouped || projected || nonInlineSplits || sorted) {
-      return runAqlQuery(query);
-    }
-    let params: URLSearchParams;
-    try {
-      params = registerParams(query);
-    } catch {
-      return runAqlQuery(query);
-    }
-    return reuseAstroBudgetRead(`register:${params}`, async () => {
-      const response = await budgetRequest(`register?${params}`);
-      const { data } = await response.json();
-      return {
-        data: Array.isArray(data) ? groupRegisterRows(data) : data,
-        dependencies: ['transactions'],
-      };
-    });
+    const offset = typeof args.offset === 'number' ? args.offset : 0;
+    const end =
+      typeof args.limit === 'number' ? offset + args.limit : undefined;
+    const fields = Array.isArray(args.selectExpressions)
+      ? args.selectExpressions.filter(
+          (field): field is string => typeof field === 'string',
+        )
+      : [];
+    const data = rows
+      .filter(row => rowMatchesFilters(row, filters))
+      .slice(offset, end);
+    return fields.length && !fields.includes('*')
+      ? data.map(row =>
+          Object.fromEntries(fields.map(field => [field, row[field]])),
+        )
+      : data;
   }
 
   async function handle({ name, args = {} }: Command) {
     const month = typeof args.month === 'string' ? args.month : currentMonth;
     switch (name) {
       case 'accounts-get':
-      case 'payees-get': {
-        const response = await budgetRequest(
-          `register?kind=${name === 'accounts-get' ? 'accounts' : 'payees'}`,
+        return readAccountData(
+          new URLSearchParams({ kind: 'accounts' }),
+          replica => replica.listReplicaAccounts(),
         );
+      case 'payees-get': {
+        const response = await budgetRequest('register?kind=payees');
         return (await response.json()).data;
       }
       case 'tags-get': {
@@ -475,19 +474,14 @@ export function createAstroBudgetConnection() {
         return (await response.json()).data;
       }
       case 'account-properties': {
-        if (typeof args.id !== 'string' || !args.id) {
+        const account = args.id;
+        if (typeof account !== 'string' || !account || account.length > 256) {
           throw new Error('Expected an account id');
         }
-        const query = new URLSearchParams({ account: args.id });
-        const [balance, numTransactions] = await Promise.all(
-          ['sum', 'count'].map(async kind => {
-            const response = await budgetRequest(
-              `register?${query}&kind=${kind}`,
-            );
-            return (await response.json()).data;
-          }),
+        return readAccountData(
+          new URLSearchParams({ kind: 'account-properties', account }),
+          replica => replica.readReplicaAccountProperties(account),
         );
-        return { balance, numTransactions };
       }
       case 'account-create': {
         if (typeof args.balance !== 'number') {
@@ -780,8 +774,24 @@ export function createAstroBudgetConnection() {
         });
       case 'notes-get':
         return readNote(args.id);
-      case 'notes-save':
-        return write('notes', 'PUT', { id: args.id, note: args.note });
+      case 'notes-save': {
+        if (!localNotes)
+          {return write('notes', 'PUT', { id: args.id, note: args.note });}
+        if (typeof args.id !== 'string' || typeof args.note !== 'string') {
+          throw new Error('Invalid budget note');
+        }
+        const result = await (
+          await localNotes()
+        ).saveLocalNote(args.id, args.note);
+        clearAstroBudgetReads();
+        channel.port2.postMessage({
+          type: 'push',
+          name: 'sync-event',
+          args: { type: 'applied', tables: ['notes'] },
+        });
+        syncNotes();
+        return result;
+      }
       case 'envelope-budget-month':
       case 'tracking-budget-month': {
         const { cells } = await readMonth(month);
@@ -798,7 +808,7 @@ export function createAstroBudgetConnection() {
         const key = `${sheetName}!${field}`;
         const query = bindingQueries.get(key);
         if (query) {
-          const { data } = await runRegisterQuery(query);
+          const { data } = await readAstroTransactions(query);
           return { name: key, value: typeof data === 'number' ? data : null };
         }
         const match = /^budget(\d{4})(\d{2})$/.exec(sheetName);
@@ -1082,7 +1092,7 @@ export function createAstroBudgetConnection() {
           if (field === 'parent') field = 'is_parent';
           if (field === 'transfer') field = 'transfer_id';
           if (!field) return [];
-          if (field === 'transfer' && op === 'is') {
+          if (item.field === 'transfer' && op === 'is') {
             return [
               value ? { transfer_id: { $ne: null } } : { transfer_id: null },
             ];
@@ -1333,49 +1343,21 @@ export function createAstroBudgetConnection() {
         return { filters, errors: [] };
       }
       case 'query': {
-        if (args.table === 'transactions') return runRegisterQuery(args);
+        if (args.table === 'transactions') return readAstroTransactions(args);
         if (
           typeof args.table === 'string' &&
-          aqlTables.has(args.table) &&
-          args.table !== 'schedules'
+          Object.hasOwn(recordReads, args.table)
         ) {
-          return runAqlQuery(args);
-        }
-        if (
-          args.table === 'account_groups' ||
-          args.table === 'zero_budgets' ||
-          args.table === 'reflect_budgets' ||
-          args.table === 'preferences' ||
-          args.table === 'created_budgets'
-        ) {
-          const response = await fetch('/api/budget/query', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: args }),
-          });
-          if (!response.ok) throw new Error('Could not load D1 report data');
-          const result = (await response.json()) as {
-            data: Array<Record<string, unknown>>;
-            dependencies: string[];
+          const operation = recordReads[args.table as keyof typeof recordReads];
+          const response = await budgetRequest(
+            `metadata?operation=${operation}`,
+          );
+          const { data }: { data: Array<Record<string, unknown>> } =
+            await response.json();
+          return {
+            data: projectMetadata(data, args),
+            dependencies: [args.table],
           };
-          const filters = Array.isArray(args.filterExpressions)
-            ? args.filterExpressions
-            : [];
-          let data = result.data.filter(row => rowMatchesFilters(row, filters));
-          const selections = Array.isArray(args.selectExpressions)
-            ? args.selectExpressions
-            : [];
-          if (selections.length > 0 && !selections.includes('*')) {
-            const fields = selections.filter(
-              (field): field is string => typeof field === 'string',
-            );
-            if (fields.length > 0) {
-              data = data.map(row =>
-                Object.fromEntries(fields.map(field => [field, row[field]])),
-              );
-            }
-          }
-          return { data, dependencies: result.dependencies };
         }
         if (args.table === 'accounts' || args.table === 'payees') {
           const response = await budgetRequest(`register?kind=${args.table}`);
@@ -1383,13 +1365,21 @@ export function createAstroBudgetConnection() {
             data: Array<Record<string, unknown>>;
           };
           return {
-            data: data.filter(row =>
-              rowMatchesFilters(
-                row,
-                Array.isArray(args.filterExpressions)
-                  ? args.filterExpressions
-                  : [],
-              ),
+            data: projectMetadata(
+              data.map(row => ({
+                ...row,
+                tombstone: false,
+                ...(args.table === 'accounts'
+                  ? {
+                      offbudget: Boolean(row.offbudget),
+                      closed: Boolean(row.closed),
+                    }
+                  : {
+                      favorite: Boolean(row.favorite),
+                      learn_categories: Boolean(row.learn_categories),
+                    }),
+              })),
+              args,
             ),
             dependencies: [args.table],
           };
@@ -1408,30 +1398,42 @@ export function createAstroBudgetConnection() {
               ? (args.tableOptions as Record<string, unknown>)
               : {};
           const includeCategories = tableOptions.categories !== 'none';
-          const data =
-            args.table === 'category_groups'
-              ? groups.map(group => {
-                  if (includeCategories) return group;
-                  const { categories: _categories, ...basicGroup } = group;
-                  return basicGroup;
-                })
-              : groups.flatMap(group =>
-                  (group.categories ?? []).map(category => ({
-                    ...category,
-                    group: group.id,
-                    is_income: category.is_income ?? group.is_income,
-                  })),
+          const groupRows = groups.map(({ categories, ...group }) => ({
+            ...group,
+            is_income: Boolean(group.income),
+            hidden: Boolean(group.hidden),
+            tombstone: false,
+            categories: (categories ?? []).map(category => {
+              let settings: unknown = { source: 'notes' };
+              if (typeof category.template_settings === 'string') {
+                try {
+                  settings = JSON.parse(category.template_settings);
+                } catch {
+                  // Use the default for malformed imported settings.
+                }
+              }
+              return {
+                ...category,
+                group: group.id,
+                is_income: Boolean(category.income ?? group.income),
+                hidden: Boolean(category.hidden),
+                tombstone: false,
+                template_settings: settings,
+              };
+            }),
+          }));
+          const rows =
+            args.table === 'categories'
+              ? groupRows.flatMap(group => group.categories)
+              : groupRows.map(({ categories, ...group }) =>
+                  includeCategories ? { ...group, categories } : group,
                 );
           return {
-            data: data.filter(row =>
-              rowMatchesFilters(
-                row,
-                Array.isArray(args.filterExpressions)
-                  ? args.filterExpressions
-                  : [],
-              ),
-            ),
-            dependencies: [args.table],
+            data: projectMetadata(rows, args),
+            dependencies:
+              includeCategories || args.table === 'categories'
+                ? ['categories', 'category_groups']
+                : ['category_groups'],
           };
         }
         if (args.table === 'custom_reports') {

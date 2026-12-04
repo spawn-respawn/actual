@@ -137,6 +137,12 @@
     "playwright": "playwright",
     "typecheck": "tsgo -b && tsc-strict"
   },
+  "dependencies": {
+    "@actual-app/cloudflare-server": "file:../cloudflare-server",
+    "@effect/sql-sqlite-wasm": "^0.53.0",
+    "@effect/wa-sqlite": "^0.1.2",
+    "effect": "^3.22.5"
+  },
   "devDependencies": {
     "@actual-app/components": "0.0.1",
     "@actual-app/core": "26.9.0",

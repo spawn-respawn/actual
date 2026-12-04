@@ -86,14 +86,26 @@ export function parseCategoryChange(value: unknown): CategoryChange | null {
 export async function readBudgetCategories(db: D1Database) {
   const [groups, categories] = await db.batch([
     db.prepare(
-      'SELECT id, name, is_income AS income, hidden FROM budget_category_groups WHERE tombstone = 0 ORDER BY is_income, sort_order, id',
+      'SELECT id, name, is_income AS income, hidden, sort_order FROM budget_category_groups WHERE tombstone = 0 ORDER BY is_income, sort_order, id',
     ),
-    db.prepare(`SELECT c.id, c.name, c.is_income AS income, c.hidden, c.category_group_id AS groupId
+    db.prepare(`SELECT c.id, c.name, c.is_income AS income, c.hidden, c.category_group_id AS groupId,
+      c.sort_order, c.cleanup_def, c.goal_def, c.template_settings
       FROM budget_categories c JOIN budget_category_groups g ON g.id = c.category_group_id
       WHERE c.tombstone = 0 AND g.tombstone = 0 ORDER BY c.sort_order, c.id`),
   ]);
-  type Row = { id: string; name: string; income: number; hidden: number };
-  const rows = categories.results as (Row & { groupId: string })[];
+  type Row = {
+    id: string;
+    name: string;
+    income: number;
+    hidden: number;
+    sort_order: number | null;
+  };
+  const rows = categories.results as (Row & {
+    groupId: string;
+    cleanup_def: string | null;
+    goal_def: string | null;
+    template_settings: string | null;
+  })[];
   return (groups.results as Row[]).map(group => ({
     ...group,
     categories: rows.filter(category => category.groupId === group.id),

@@ -345,9 +345,14 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
         }
       >
         {isAstroBudget && (
-          <Button onPress={() => navigate('/reports/cash-flow')}>
-            <Trans>Cash Flow</Trans>
-          </Button>
+          <>
+            <Button onPress={() => navigate('/reports/cash-flow')}>
+              <Trans>Cash Flow</Trans>
+            </Button>
+            <Button onPress={() => navigate('/reports/saved')}>
+              <Trans>Saved reports</Trans>
+            </Button>
+          </>
         )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>

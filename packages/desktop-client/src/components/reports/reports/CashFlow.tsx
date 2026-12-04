@@ -303,9 +303,14 @@ function CashFlowInner({ widget }: CashFlowInnerProps) {
         </Button>
 
         {isAstroBudget && (
-          <Button onPress={() => navigate('/reports/net-worth')}>
-            <Trans>Net Worth</Trans>
-          </Button>
+          <>
+            <Button onPress={() => navigate('/reports/net-worth')}>
+              <Trans>Net Worth</Trans>
+            </Button>
+            <Button onPress={() => navigate('/reports/saved')}>
+              <Trans>Saved reports</Trans>
+            </Button>
+          </>
         )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>

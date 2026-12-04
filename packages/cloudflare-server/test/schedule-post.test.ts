@@ -304,6 +304,38 @@ describe('D1 schedules', () => {
     expect(await postOneTimeSchedule(DB, id!)).toBe(false);
   });
 
+  it('caps posts per catch-up and gives later schedules a turn', async () => {
+    const today = new Date('2026-09-15T00:00:00Z');
+    const saveDaily = (start: string, amount: number) =>
+      saveSchedule(
+        DB,
+        {
+          posts_transaction: true,
+          conditions: [
+            { field: 'acct', op: 'is', value: 'schedule-account' },
+            { field: 'amount', op: 'is', value: amount },
+            { field: 'date', op: 'is', value: { frequency: 'daily', start } },
+          ],
+        },
+        undefined,
+        new Date('2026-09-01T00:00:00Z'),
+      );
+
+    const first = await saveDaily('2026-09-01', -100);
+    const second = await saveDaily('2026-09-02', -200);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+
+    await catchUpSchedules(DB, today);
+
+    const { results } = await DB.prepare(
+      'SELECT schedule, count(*) AS count FROM budget_transactions GROUP BY schedule',
+    ).all();
+    expect(results).toHaveLength(2);
+    expect(results).toContainEqual({ schedule: first, count: 4 });
+    expect(results).toContainEqual({ schedule: second, count: 4 });
+  });
+
   it('rolls back a recurring post if advancing the next date fails', async () => {
     const id = await saveSchedule(DB, {
       posts_transaction: true,

@@ -4,6 +4,16 @@ import { loadRuntimeConfig } from '../src/config';
 import { applySecurityHeaders } from '../src/security-headers';
 
 describe('loadRuntimeConfig', () => {
+  it('defaults to development only when the environment binding is absent', () => {
+    expect(loadRuntimeConfig({})).toEqual({ isProduction: false });
+    expect(loadRuntimeConfig({ ENVIRONMENT: 'development' })).toEqual({
+      isProduction: false,
+    });
+    expect(() => loadRuntimeConfig({ ENVIRONMENT: '' })).toThrow(
+      'ENVIRONMENT must be development or production',
+    );
+  });
+
   it('requires the single-user token in production', () => {
     expect(() => loadRuntimeConfig({ ENVIRONMENT: 'production' })).toThrow(
       'SINGLE_USER_TOKEN must be at least 16 characters in production',

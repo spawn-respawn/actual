@@ -1,4 +1,5 @@
 import type { TransactionChanges } from './budget-repository';
+import { InvalidHostedRequest, RevisionConflict } from './hosted-errors';
 import { parseLedgerDate } from './ledger-transfers';
 import { registerBatch } from './ledger-undo';
 
@@ -26,7 +27,7 @@ type Row = {
 };
 
 function fail(message: string): never {
-  throw new Error(`Transaction ${message}`);
+  throw new InvalidHostedRequest({ message: `Transaction ${message}` });
 }
 
 function validId(value: unknown): value is string {
@@ -85,7 +86,9 @@ export async function changeRegisterTransactions(
     revision === undefined ||
     (changes.revision !== undefined && changes.revision !== revision)
   ) {
-    throw new Error('Revision changed; reload the register');
+    throw new RevisionConflict({
+      message: 'Revision changed; reload the register',
+    });
   }
   if (transactionRows.results.length > 1000) {
     fail('change affects too many linked rows');
@@ -435,7 +438,9 @@ export async function changeRegisterTransactions(
     ),
   ]);
   if (!committed.meta.changes) {
-    throw new Error('Revision changed; reload the register');
+    throw new RevisionConflict({
+      message: 'Revision changed; reload the register',
+    });
   }
   return edits.length;
 }

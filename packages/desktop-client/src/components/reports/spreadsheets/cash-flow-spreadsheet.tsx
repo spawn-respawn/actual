@@ -10,12 +10,13 @@ import type { Locale } from 'date-fns';
 import * as d from 'date-fns';
 import { t } from 'i18next';
 
-import { readAstroReport } from '#astro-budget-cache';
 import { isAstroBudget } from '#astro-budget-mode';
 import { FinancialText } from '#components/FinancialText';
 import { indexCashFlow, runAll } from '#components/reports/util';
 import type { FormatType } from '#hooks/useFormat';
 import type { useSpreadsheet } from '#hooks/useSpreadsheet';
+
+import { readHostedCashFlow } from './cash-flow-sqlite';
 
 export function simpleCashFlow(
   startMonth: string,
@@ -92,14 +93,7 @@ export function cashFlowByDate(
     setData: (data: ReturnType<typeof recalculate>) => void,
   ) => {
     if (isAstroBudget) {
-      const params = new URLSearchParams({
-        start,
-        end: fixedEnd,
-        unit: isConcise ? 'month' : 'day',
-      });
-      const data = await readAstroReport<Parameters<typeof recalculate>[0]>(
-        `/api/budget/report-cash-flow?${params}`,
-      );
+      const data = await readHostedCashFlow(start, fixedEnd, isConcise);
       setData(recalculate(data, start, fixedEnd, isConcise, locale, format));
       return;
     }

@@ -2,6 +2,8 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { listAccounts, readAccountProperties } from '#server/account-queries';
+import { runD1Query } from '#server/effect-d1';
 
 function json(body: Record<string, unknown>, status = 200) {
   return Response.json(body, {
@@ -19,12 +21,20 @@ export const GET: APIRoute = async context => {
   if (status !== 200) return json({ error: 'Unauthorized' }, status);
   const params = context.url.searchParams;
   const kind = params.get('kind') ?? 'rows';
+  const read = <Row extends object>(
+    statement: string,
+    parameters?: readonly (string | number | null)[],
+  ) => runD1Query<Row>(DB, statement, parameters);
+
   if (kind === 'accounts') {
-    const { results } = await DB.prepare(`
-      SELECT id, name, offbudget, closed, sort_order, last_reconciled
-      FROM budget_accounts WHERE tombstone = 0 ORDER BY closed, offbudget, sort_order, id
-    `).all();
-    return json({ data: results });
+    return json({ data: await listAccounts(read) });
+  }
+  if (kind === 'account-properties') {
+    const account = params.get('account');
+    if (!account || account.length > 256) {
+      return json({ error: 'Invalid account id' }, 400);
+    }
+    return json({ data: await readAccountProperties(read, account) });
   }
   if (kind === 'orphaned-payees') {
     const { results } = await DB.prepare(`

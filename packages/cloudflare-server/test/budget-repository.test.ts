@@ -210,6 +210,27 @@ describe('D1BudgetRepository', () => {
     );
   });
 
+  it.each([
+    ['/budget/import/commit', [], 'Import request must be an object'],
+    ['/budget/import/commit', { importId: '' }, 'Import id is required'],
+    [
+      '/budget/snapshot/restore',
+      { key: 'some-other-prefix/file.json' },
+      'Import snapshot key is invalid',
+    ],
+  ])('rejects an invalid %s request', async (path, body, error) => {
+    const response = await SELF.fetch(`https://example.com${path}`, {
+      method: 'POST',
+      headers: {
+        'X-ACTUAL-TOKEN': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error });
+  });
+
   it('exports and restores immutable R2 snapshots', async () => {
     await workerEnv.DB.prepare(
       `INSERT INTO budget_accounts (id, name, offbudget, closed, tombstone)

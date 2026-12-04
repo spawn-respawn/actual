@@ -3,6 +3,7 @@ import {
   RSchedule,
 } from '@actual-app/core/shared/schedule-recurrence';
 import type { RecurConfig } from '@actual-app/core/types/schedule-recurrence';
+import { Effect, Option, Queue, Schedule } from 'effect';
 
 import { parseLedgerDate } from './ledger-transfers';
 import { planScheduledSplits } from './schedule-splits';
@@ -605,9 +606,43 @@ export async function catchUpSchedules(db: D1Database, today = new Date()) {
       Math.floor(today.getTime() / (15 * 60 * 1000)),
     )
     .all<{ id: string }>();
-  const queue = results.map(({ id }) => id);
-  for (let attempts = 0; attempts < limit && queue.length > 0; attempts++) {
-    const id = queue.shift();
-    if (id && (await postOneTimeSchedule(db, id, today, true))) queue.push(id);
-  }
+  if (!results.length) return;
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pending = yield* Effect.acquireRelease(
+          Queue.bounded<string>(limit),
+          Queue.shutdown,
+        );
+        yield* Queue.offerAll(
+          pending,
+          results.map(({ id }) => id),
+        );
+
+        const postNext = Effect.gen(function* () {
+          const item = yield* Queue.poll(pending);
+          if (Option.isNone(item)) return false;
+          const id = item.value;
+          if (
+            id &&
+            (yield* Effect.promise(() =>
+              postOneTimeSchedule(db, id, today, true),
+            ))
+          ) {
+            yield* Queue.offer(pending, id);
+          }
+          return !(yield* Queue.isEmpty(pending));
+        });
+        // A successfully posted occurrence can leave the same schedule due
+        // again. Rotate it to the tail, but never retry a failed D1 write.
+        yield* Effect.repeat(
+          postNext,
+          Schedule.recurs(limit - 1).pipe(
+            Schedule.whileInput((hasMore: boolean) => hasMore),
+          ),
+        );
+      }),
+    ),
+  );
 }

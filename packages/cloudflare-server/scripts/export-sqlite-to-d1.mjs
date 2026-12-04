@@ -27,6 +27,22 @@ if (
 }
 
 const input = new Database(inputPath, { readonly: true });
+const hasPayeeMapping = input
+  .prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payee_mapping'",
+  )
+  .get();
+const mappedPayees = new Map(
+  hasPayeeMapping
+    ? input
+        .prepare(`
+  SELECT m.id, p.id AS targetId FROM payee_mapping m
+  JOIN payees p ON p.id = m.targetId AND coalesce(p.tombstone, 0) = 0
+`)
+        .all()
+        .map(({ id, targetId }) => [id, targetId])
+    : [],
+);
 const additionalTables = [
   'created_budgets',
   'banks',
@@ -221,7 +237,7 @@ appendRows(
     importId,
     row.id,
     row.acct,
-    row.payee,
+    mappedPayees.get(row.payee ?? row.description) ?? row.payee,
     row.category,
     row.amount ?? 0,
     row.description,

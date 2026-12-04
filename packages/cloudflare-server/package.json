@@ -9,6 +9,11 @@
     "#astro/*": "./astro/*.ts",
     "#server/*": "./src/*.ts"
   },
+  "exports": {
+    "./account-queries": "./src/account-queries.ts",
+    "./replica-format": "./src/replica-format.ts",
+    "./transaction-read-spec": "./src/transaction-read-spec.ts"
+  },
   "scripts": {
     "build": "vite build --mode production",
     "start:astro": "astro dev --port 4322",
@@ -30,7 +35,9 @@
   },
   "dependencies": {
     "@actual-app/core": "file:../loot-core",
-    "csv-parse": "^7.0.1"
+    "@effect/sql-d1": "^0.50.0",
+    "csv-parse": "^7.0.1",
+    "effect": "^3.22.5"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",

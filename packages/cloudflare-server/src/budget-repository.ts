@@ -1,3 +1,6 @@
+import { Effect } from 'effect';
+
+import { runD1Query, withD1Client } from './effect-d1';
 import { changeRegisterTransactions } from './register-transactions';
 
 export type BudgetTransaction = {
@@ -387,72 +390,66 @@ export class D1BudgetRepository {
       transactions,
       records,
       revision,
-    ] = await Promise.all([
-      this.database
-        .prepare(
-          `SELECT id, name, account_id, balance_current, balance_available,
+    ] = await withD1Client(this.database, sql =>
+      Effect.all(
+        [
+          sql.unsafe<BudgetAccountRow>(
+            `SELECT id, name, account_id, balance_current, balance_available,
               balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
               closed, tombstone, account_sync_source, last_reconciled, last_sync,
               bank_sync_status, account_group_id
              FROM budget_accounts ORDER BY id`,
-        )
-        .all<BudgetAccountRow>(),
-      this.database
-        .prepare(
-          `SELECT id, name, is_income, sort_order, tombstone, hidden
+          ),
+          sql.unsafe<BudgetCategoryGroupRow>(
+            `SELECT id, name, is_income, sort_order, tombstone, hidden
              FROM budget_category_groups ORDER BY sort_order, id`,
-        )
-        .all<BudgetCategoryGroupRow>(),
-      this.database
-        .prepare(
-          `SELECT id, name, is_income, category_group_id, sort_order, tombstone,
+          ),
+          sql.unsafe<BudgetCategoryRow>(
+            `SELECT id, name, is_income, category_group_id, sort_order, tombstone,
               hidden, goal_def, cleanup_def, template_settings
              FROM budget_categories ORDER BY sort_order, id`,
-        )
-        .all<BudgetCategoryRow>(),
-      this.database
-        .prepare(
-          `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
+          ),
+          sql.unsafe<BudgetPayeeRow>(
+            `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
              FROM budget_payees ORDER BY name, id`,
-        )
-        .all<BudgetPayeeRow>(),
-      this.database
-        .prepare(
-          `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
+          ),
+          sql.unsafe<BudgetTransactionImportRow>(
+            `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
               financial_id, type, location, error, imported_description,
               starting_balance_flag, transferred_id, sort_order, is_parent,
               is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
               raw_synced_data
              FROM budget_transactions ORDER BY date, id`,
-        )
-        .all<BudgetTransactionImportRow>(),
-      this.database
-        .prepare(
-          'SELECT table_name, record_key, row_json FROM budget_records ORDER BY table_name, record_key',
-        )
-        .all<BudgetRecordRow>(),
-      this.database
-        .prepare('SELECT revision FROM budget_revisions WHERE id = ?')
-        .bind('hosted-budget')
-        .first<{ revision: number }>(),
-    ]);
+          ),
+          sql.unsafe<BudgetRecordRow>(
+            'SELECT table_name, record_key, row_json FROM budget_records ORDER BY table_name, record_key',
+          ),
+          sql.unsafe<{ revision: number }>(
+            'SELECT revision FROM budget_revisions WHERE id = ?',
+            ['hosted-budget'],
+          ),
+        ],
+        { concurrency: 'unbounded' },
+      ),
+    );
 
     return {
-      accounts: accounts.results.map(toAccountImport),
-      categoryGroups: categoryGroups.results.map(toCategoryGroupImport),
-      categories: categories.results.map(toCategoryImport),
-      payees: payees.results.map(toPayeeImport),
-      transactions: transactions.results.map(toTransactionImport),
-      tables: recordsToTables(records.results),
-      revision: revision?.revision ?? 0,
+      accounts: accounts.map(toAccountImport),
+      categoryGroups: categoryGroups.map(toCategoryGroupImport),
+      categories: categories.map(toCategoryImport),
+      payees: payees.map(toPayeeImport),
+      transactions: transactions.map(toTransactionImport),
+      tables: recordsToTables(records),
+      revision: revision[0]?.revision ?? 0,
     };
   }
 
   async getRevision(): Promise<number> {
-    const row = await this.database
-      .prepare('SELECT revision FROM budget_revisions WHERE id = ?')
-      .bind('hosted-budget')
-      .first<{ revision: number }>();
+    const [row] = await runD1Query<{ revision: number }>(
+      this.database,
+      'SELECT revision FROM budget_revisions WHERE id = ?',
+      ['hosted-budget'],
+    );
     return row?.revision ?? 0;
   }
 
@@ -551,15 +548,14 @@ export class D1BudgetRepository {
   }
 
   async listTransactions(limit = 100): Promise<BudgetTransaction[]> {
-    const { results } = await this.database
-      .prepare(
-        `SELECT id, account_id, payee_id, category_id, amount, description, notes, date, tombstone
+    const results = await runD1Query<TransactionRow>(
+      this.database,
+      `SELECT id, account_id, payee_id, category_id, amount, description, notes, date, tombstone
          FROM budget_transactions
          ORDER BY date DESC, id
          LIMIT ?`,
-      )
-      .bind(normaliseLimit(limit))
-      .all<TransactionRow>();
+      [normaliseLimit(limit)],
+    );
     return results.map(toTransaction);
   }
 
@@ -2323,7 +2319,7 @@ function toTransactionImport(
 }
 
 function recordsToTables(
-  records: BudgetRecordRow[],
+  records: readonly BudgetRecordRow[],
 ): Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> {
   const tables: Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> =
     Object.fromEntries(

@@ -17,6 +17,7 @@ import { Formula } from './reports/Formula';
 import { MonteCarlo } from './reports/monte-carlo/MonteCarlo';
 import { NetWorth } from './reports/NetWorth';
 import { Sankey } from './reports/Sankey';
+import { SavedReports } from './reports/SavedReports';
 import { Spending } from './reports/Spending';
 import { Summary } from './reports/Summary';
 import { ReportsDashboardRouter } from './ReportsDashboardRouter';
@@ -51,6 +52,7 @@ export function ReportRouter() {
           )
         }
       />
+      {isAstroBudget && <Route path="/saved" element={<SavedReports />} />}
       <Route path="/:dashboardId" element={<ReportsDashboardRouter />} />
       <Route
         path="/net-worth"

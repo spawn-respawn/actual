@@ -50,8 +50,9 @@ for (const [path, manifest] of manifests) {
 for (const [name, workspaces] of ranges) {
   if (new Set(workspaces.values()).size > 1) {
     console.error(`${name} uses inconsistent versions:`);
-    for (const [path, range] of workspaces)
-      {console.error(`  ${path}: ${range}`);}
+    for (const [path, range] of workspaces) {
+      console.error(`  ${path}: ${range}`);
+    }
     process.exitCode = 1;
   }
 }

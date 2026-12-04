@@ -911,6 +911,273 @@ test('skips, restarts and posts a recurring D1 schedule today', async ({
   ]);
 });
 
+test('opens a D1 saved report and displays only the selected category spending', async ({
+  page,
+  request,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const headers = { Authorization: 'Bearer development-token' };
+  const name = `Saved spending ${randomUUID()}`;
+  const group = await request.post('/api/budget/categories', {
+    headers,
+    data: { operation: 'create', entity: 'group', name },
+  });
+  expect(group.status()).toBe(201);
+  const category = await request.post('/api/budget/categories', {
+    headers,
+    data: {
+      operation: 'create',
+      entity: 'category',
+      name,
+      groupId: (await group.json()).id,
+    },
+  });
+  expect(category.status()).toBe(201);
+  const categoryId = (await category.json()).id;
+  const report = await request.post('/api/budget/reports', {
+    headers,
+    data: {
+      action: 'create',
+      report: {
+        name,
+        graphType: 'TableGraph',
+        mode: 'time',
+        groupBy: 'Category',
+        interval: 'Monthly',
+        balanceType: 'Expense',
+        startDate: '2026-09-01',
+        endDate: '2026-09-30',
+        isDateStatic: true,
+        conditions: [
+          { field: 'category', op: 'oneOf', type: 'id', value: [categoryId] },
+        ],
+      },
+    },
+  });
+  expect(report.status()).toBe(201);
+  const account = await request.post('/api/budget/accounts', {
+    headers,
+    data: { name, balance: 0, offBudget: false },
+  });
+  expect(account.status()).toBe(201);
+  const accountId = (await account.json()).id;
+  await page.goto('/d1/reports');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL('**/net-worth');
+  const write = await page.request.post('/api/budget/transactions/batch', {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {
+      added: [
+        {
+          id: randomUUID(),
+          date: 20260915,
+          accountId,
+          categoryId,
+          amount: -6143,
+        },
+        { id: randomUUID(), date: 20260915, accountId, amount: -9901 },
+      ],
+    },
+  });
+  expect(write.status(), await write.text()).toBe(200);
+  await page
+    .getByRole('button', { name: 'Saved reports', exact: true })
+    .click();
+  await page.getByRole('link', { name, exact: true }).click();
+  const table = page.locator('#custom-report-content #list');
+  await expect(table.getByText(/61\.43/).first()).toBeVisible();
+  await expect(table.getByText(/99\.01/)).toHaveCount(0);
+});
+
+test('renders monthly Cash Flow through the optional SQLite worker', async ({
+  page,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  // Keep the date picker and rendering real; give the report known daily
+  // buckets and disable the monthly fallback so it cannot mask a worker failure.
+  await page.route('**/api/budget/report-cash-flow?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('unit') === 'month') {
+      return route.abort();
+    }
+    const start = params.get('start') ?? '';
+    const end = params.get('end') ?? '';
+    const sixMonths = start.slice(0, 7) !== end.slice(0, 7);
+    return route.fulfill({
+      json: {
+        data: [
+          0,
+          sixMonths
+            ? [
+                { date: start, amount: 2000, isTransfer: null },
+                {
+                  date: start.slice(0, 7) + '-02',
+                  amount: 4143,
+                  isTransfer: null,
+                },
+              ]
+            : [],
+          [],
+        ],
+      },
+    });
+  });
+  await page.goto('/d1/reports/cash-flow?cashFlowSqlite=1');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const income = page.getByTestId('cash-flow-income');
+  await expect(income).toHaveText('0.00');
+  const wasm = page.waitForResponse(response =>
+    /\/wa-sqlite-[^/]+\.wasm$/.test(response.url()),
+  );
+  await page.getByRole('button', { name: /\w{3} \d{4} – \w{3} \d{4}/ }).click();
+  await page.getByText('6 months', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  expect((await wasm).ok()).toBe(true);
+  await expect(income).toHaveText('61.43');
+});
+
+test('lists accounts from the OPFS replica after the data API disconnects', async ({
+  page,
+  context,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const url = '/d1/budget?localFirstBudget=1';
+  await page.goto(url);
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const name = `Replica ${randomUUID()}`;
+  await new Navigation(page).createAccount({
+    name,
+    balance: 0,
+    offBudget: false,
+  });
+  await expect(
+    page.getByRole('link', { name: new RegExp(name) }),
+  ).toBeVisible();
+
+  await context.route('**/api/budget/replica**', route => route.abort());
+  await context.route('**/api/budget/register?kind=accounts', route =>
+    route.abort(),
+  );
+  const second = await context.newPage();
+  await second.goto(url);
+  await expect(
+    second.getByRole('link', { name: new RegExp(name) }),
+  ).toBeVisible();
+});
+
+test('hands an offline budget note to another tab and retries a lost acknowledgement', async ({
+  page,
+  context,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const url = '/d1/budget?localFirstNotes=1';
+  const syncRoute = '**/api/budget/sync-note**';
+  const note = `Offline note ${randomUUID()}`;
+  const openNote = async (tab: typeof page) => {
+    await new BudgetPage(tab).budgetSummary
+      .getByRole('button', { name: 'View notes' })
+      .first()
+      .press('Enter');
+    return tab.getByPlaceholder('Notes (markdown supported)');
+  };
+
+  let mode: 'online' | 'offline' | 'lose-ack' = 'online';
+  const attempts: Array<{ operationId: string; id: string; note: string }> = [];
+  let lostRevision: number | undefined;
+  let retriedRevision: number | undefined;
+  await context.route(syncRoute, async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as (typeof attempts)[number];
+      attempts.push(body);
+      if (mode === 'lose-ack') {
+        const response = await route.fetch();
+        if (response.ok()) lostRevision = (await response.json()).revision;
+        await route.abort();
+        return;
+      }
+      if (mode === 'online') {
+        const response = await route.fetch();
+        if (response.ok()) retriedRevision = (await response.json()).revision;
+        await route.fulfill({ response });
+        return;
+      }
+    }
+    if (mode === 'offline') await route.abort();
+    else await route.continue();
+  });
+
+  const primed = page.waitForResponse(
+    response =>
+      response.url().includes('/api/budget/sync-note?id=budget-') &&
+      response.ok(),
+  );
+  await page.goto(url);
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const editor = await openNote(page);
+  const initial = await primed;
+  const { note: initialNote } = await initial.json();
+  await expect(editor).toHaveValue(initialNote ?? '');
+  mode = 'offline';
+  await editor.fill(note);
+  await editor.press('Escape');
+  await expect.poll(() => attempts.length).toBeGreaterThan(0);
+  await page.close();
+
+  const second = await context.newPage();
+  await second.goto(url);
+  await expect(await openNote(second)).toHaveValue(note);
+  mode = 'lose-ack';
+  await second.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => lostRevision).toBeDefined();
+
+  mode = 'online';
+  await second.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => retriedRevision).toBe(lostRevision);
+  expect(new Set(attempts.map(attempt => attempt.operationId)).size).toBe(1);
+  const state = await second.request.get(
+    `/api/budget/sync-note?${new URLSearchParams({ id: attempts[0].id })}`,
+  );
+  expect(state.ok()).toBe(true);
+  await expect(state.json()).resolves.toEqual({ note, revision: lostRevision });
+
+  // The local draft must survive a real D1 conflict, without replacing the
+  // remote edit made while the note API was unreachable in the browser.
+  await second.reload();
+  const nextEditor = await openNote(second);
+  await expect(nextEditor).toHaveValue(note);
+  mode = 'offline';
+  const noteId = attempts[0].id;
+  const staleDraft = `Conflicting draft ${randomUUID()}`;
+  const attemptsBeforeDraft = attempts.length;
+  await nextEditor.fill(staleDraft);
+  await nextEditor.press('Escape');
+  await expect.poll(() => attempts.length).toBeGreaterThan(attemptsBeforeDraft);
+  const newer = await second.request.put('/api/budget/notes', {
+    headers: { Authorization: 'Bearer development-token' },
+    data: { id: noteId, note: 'Server edit' },
+  });
+  expect(newer.status()).toBe(200);
+
+  mode = 'online';
+  const conflict = second.waitForResponse(
+    response =>
+      response.url().endsWith('/api/budget/sync-note') &&
+      response.status() === 409,
+  );
+  await second.evaluate(() => window.dispatchEvent(new Event('online')));
+  await conflict;
+  await second.reload();
+  await expect(await openNote(second)).toHaveValue(staleDraft);
+  const remote = await second.request.get(
+    `/api/budget/sync-note?${new URLSearchParams({ id: noteId })}`,
+  );
+  await expect(remote.json()).resolves.toMatchObject({ note: 'Server edit' });
+});
+
 test('shows the D1 account balances in the original Net Worth report', async ({
   page,
 }) => {

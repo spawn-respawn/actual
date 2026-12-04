@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { runD1Query } from '#server/effect-d1';
 import { parseLedgerDate } from '#server/ledger-transfers';
 
 export const GET: APIRoute = async context => {
@@ -19,7 +20,14 @@ export const GET: APIRoute = async context => {
     return new Response(null, { status: 400 });
   }
 
-  const { results } = await DB.prepare(`
+  const results = await runD1Query<{
+    date: string | null;
+    isTransfer: string | null;
+    positive: number;
+    amount: number;
+  }>(
+    DB,
+    `
     WITH entries AS (
       SELECT CASE WHEN t.date < ?1 THEN NULL ELSE
         substr(printf('%04d-%02d-%02d', t.date / 10000, (t.date / 100) % 100, t.date % 100), 1, ?3)
@@ -35,14 +43,9 @@ export const GET: APIRoute = async context => {
     )
     SELECT date, isTransfer, positive, SUM(amount) AS amount
     FROM entries GROUP BY date, isTransfer, positive ORDER BY date
-  `)
-    .bind(start, Math.max(end, start - 1), unit === 'month' ? 7 : 10)
-    .all<{
-      date: string | null;
-      isTransfer: string | null;
-      positive: number;
-      amount: number;
-    }>();
+  `,
+    [start, Math.max(end, start - 1), unit === 'month' ? 7 : 10],
+  );
   const opening = results.find(row => row.date === null)?.amount ?? 0;
   const income = results.filter(row => row.date !== null && row.positive);
   const expenses = results.filter(row => row.date !== null && !row.positive);
