@@ -1,3 +1,4 @@
+import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import {
   cloudflarePool,
   cloudflareTest,
@@ -17,7 +18,7 @@ const workers = {
 };
 
 export default defineConfig({
-  plugins: [cloudflareTest(workers)],
+  plugins: [peggyLoader(), cloudflareTest(workers)],
   test: {
     pool: cloudflarePool(workers),
   },

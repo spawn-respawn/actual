@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import type { CategoryEntity } from '@actual-app/core/types/models';
 import type { Template } from '@actual-app/core/types/models/templates';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import {
   cleanupDefToEditor,
   emptyCleanupConfig,
@@ -88,7 +89,7 @@ export function CategoryAutomationButton({
     category.template_settings?.source === 'ui' &&
     (!!category.goal_def?.length || !!category.cleanup_def?.length);
 
-  if (!goalTemplatesEnabled || !goalTemplatesUIEnabled) {
+  if (!isAstroBudget && (!goalTemplatesEnabled || !goalTemplatesUIEnabled)) {
     return null;
   }
 

@@ -14,6 +14,7 @@ import type {
 } from '@actual-app/core/types/models';
 import type { CleanupTemplate } from '@actual-app/core/types/models/cleanup-templates';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import type { AutomationEntry } from '#components/budget/goals/automationExamples';
 import { isCleanupConfigured } from '#components/budget/goals/cleanupModel';
 import { getDisplayTemplateMeta } from '#components/budget/goals/displayTemplateMeta';
@@ -425,7 +426,7 @@ export function BudgetAutomationsBodyMobile({
           backgroundColor: theme.tableBackground,
         }}
       >
-        {!needsMigration && (
+        {!isAstroBudget && !needsMigration && (
           <Link variant="text" onClick={onUnmigrate}>
             <Trans>Un-migrate to text notes</Trans>
           </Link>

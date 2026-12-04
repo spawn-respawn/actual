@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import cloudflare from '@astrojs/cloudflare';
 import { defineConfig } from 'astro/config';
 
@@ -87,7 +88,7 @@ export default defineConfig({
     define: {
       'import.meta.env.ACTUAL_ASTRO_SPA': JSON.stringify(serveSpaBuild),
     },
-    ...(showOriginalApp && { plugins: [spaDemo()] }),
+    plugins: [peggyLoader(), ...(showOriginalApp ? [spaDemo()] : [])],
     ...((showOriginalApp || serveSpaBuild) && {
       server: {
         headers: {

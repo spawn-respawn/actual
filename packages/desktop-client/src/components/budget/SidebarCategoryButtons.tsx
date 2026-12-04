@@ -2,6 +2,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { CategoryEntity } from '@actual-app/core/types/models/category';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { NotesButton } from '#components/NotesButton';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useNotes } from '#hooks/useNotes';
@@ -19,7 +20,8 @@ export const SidebarCategoryButtons = ({
   dragging,
   goalsShown,
 }: SidebarCategoryButtonsProps) => {
-  const isGoalTemplatesUIEnabled = useFeatureFlag('goalTemplatesUIEnabled');
+  const goalTemplatesUIEnabled = useFeatureFlag('goalTemplatesUIEnabled');
+  const isGoalTemplatesUIEnabled = isAstroBudget || goalTemplatesUIEnabled;
   const notes = useNotes(category.id) || '';
 
   return (

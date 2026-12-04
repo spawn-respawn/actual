@@ -106,19 +106,47 @@ function toCells(budget: BudgetMonth) {
   return values;
 }
 
-function toCategories(budget: BudgetMonth) {
-  const grouped: CategoryGroupEntity[] = budget.groups.map(group => ({
+async function readCategories() {
+  type CategoryRow = {
+    id: string;
+    name: string;
+    income: number;
+    hidden: number;
+    goal_def?: string;
+    cleanup_def?: string;
+    template_settings?: string;
+  };
+  const {
+    groups,
+  }: {
+    groups: Array<CategoryRow & { categories: CategoryRow[] }>;
+  } = await (await budgetRequest('categories')).json();
+  const grouped: CategoryGroupEntity[] = groups.map(group => ({
     id: group.id,
     name: group.name,
     hidden: Boolean(group.hidden),
     is_income: Boolean(group.income),
-    categories: group.categories.map(category => ({
-      id: category.id,
-      name: category.name,
-      hidden: Boolean(category.hidden),
-      is_income: Boolean(category.income),
-      group: group.id,
-    })),
+    categories: group.categories.map(category => {
+      let source: 'notes' | 'ui' = 'notes';
+      if (category.template_settings) {
+        try {
+          if (JSON.parse(category.template_settings)?.source === 'ui')
+            {source = 'ui';}
+        } catch {
+          // Treat invalid imported settings as unmanaged.
+        }
+      }
+      return {
+        id: category.id,
+        name: category.name,
+        hidden: Boolean(category.hidden),
+        is_income: Boolean(category.income),
+        group: group.id,
+        goal_def: category.goal_def ?? undefined,
+        cleanup_def: category.cleanup_def ?? undefined,
+        template_settings: { source },
+      };
+    }),
   }));
   return { grouped, list: grouped.flatMap(group => group.categories ?? []) };
 }
@@ -716,7 +744,38 @@ export function createAstroBudgetConnection() {
       case 'reset-budget-cache':
         return refreshCells();
       case 'get-categories':
-        return toCategories((await readMonth(currentMonth)).budget);
+        return readCategories();
+      case 'budget/get-category-automations': {
+        // This legacy RPC takes the category id as its entire argument.
+        const id: unknown = args;
+        if (typeof id !== 'string') throw new Error('Expected a category id');
+        const { data } = await (
+          await budgetRequest(`automations?${new URLSearchParams({ id })}`)
+        ).json();
+        return { [id]: data.templates };
+      }
+      case 'budget/set-category-automations':
+        if (args.source !== 'ui')
+          {throw new Error('Use the legacy import action');}
+        return write(
+          'automations',
+          'POST',
+          {
+            action: 'save',
+            entries: args.categoriesWithTemplates,
+          },
+          ['categories'],
+        );
+      case 'budget/create-cleanup-group':
+        return write(
+          'automations',
+          'POST',
+          {
+            action: 'create-group',
+            name: args.name,
+          },
+          ['cleanup_groups'],
+        );
       case 'category-create':
       case 'category-group-create': {
         const entity = name === 'category-create' ? 'category' : 'group';
@@ -775,8 +834,9 @@ export function createAstroBudgetConnection() {
       case 'notes-get':
         return readNote(args.id);
       case 'notes-save': {
-        if (!localNotes)
-          {return write('notes', 'PUT', { id: args.id, note: args.note });}
+        if (!localNotes) {
+          return write('notes', 'PUT', { id: args.id, note: args.note });
+        }
         if (typeof args.id !== 'string' || typeof args.note !== 'string') {
           throw new Error('Invalid budget note');
         }

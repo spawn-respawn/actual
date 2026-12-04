@@ -40,6 +40,7 @@
     "effect": "^3.22.5"
   },
   "devDependencies": {
+    "@actual-app/vite-plugin-peggy": "0.0.0",
     "@astrojs/check": "^0.9.9",
     "@astrojs/cloudflare": "^14.4.9",
     "@cloudflare/vite-plugin": "^1.42.4",

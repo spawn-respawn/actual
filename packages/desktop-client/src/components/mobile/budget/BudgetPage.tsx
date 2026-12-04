@@ -424,8 +424,7 @@ export function BudgetPage() {
     id => {
       const category = categories.find(c => c.id === id);
       const canEditAutomations =
-        goalTemplatesEnabled &&
-        goalTemplatesUIEnabled &&
+        (isAstroBudget || (goalTemplatesEnabled && goalTemplatesUIEnabled)) &&
         !(category.is_income && budgetType !== 'tracking');
       dispatch(
         pushModal({

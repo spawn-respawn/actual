@@ -1217,6 +1217,78 @@ test('shows the D1 account balances in the original Net Worth report', async ({
     .toBeCloseTo(incomeBefore + 73.42);
 });
 
+test('imports a category note and saves structured budget automations', async ({
+  page,
+  request,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  const headers = { Authorization: 'Bearer development-token' };
+  const name = `Trip ${randomUUID()}`;
+  const group = await request.post('/api/budget/categories', {
+    headers,
+    data: { entity: 'group', operation: 'create', name: 'Automation test' },
+  });
+  expect(group.status()).toBe(201);
+  const category = await request.post('/api/budget/categories', {
+    headers,
+    data: {
+      entity: 'category',
+      operation: 'create',
+      name,
+      groupId: (await group.json()).id,
+    },
+  });
+  expect(category.status()).toBe(201);
+  const { id } = await category.json();
+  const note = '#goal 600\n#cleanup sink 2';
+  expect(
+    (
+      await request.put('/api/budget/notes', { headers, data: { id, note } })
+    ).ok(),
+  ).toBe(true);
+
+  await page.goto('/d1/budget');
+  await page.getByLabel('Owner token').fill('development-token');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const row = new BudgetPage(page).budgetTable
+    .getByTestId('row')
+    .filter({ hasText: name });
+  await row.hover();
+  await row
+    .getByRole('button', { name: 'Change category automations' })
+    .click();
+  const importButton = page.getByRole('button', {
+    name: 'Import automations from note',
+  });
+  await importButton.click();
+  await expect(importButton).not.toBeVisible();
+  const saved = page.waitForResponse(
+    response =>
+      response.url().endsWith('/api/budget/automations') &&
+      response.request().postDataJSON()?.action === 'save',
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await saved).status()).toBe(204);
+  const stored = await request.get(
+    `/api/budget/automations?${new URLSearchParams({ id })}`,
+    { headers },
+  );
+  await expect(stored.json()).resolves.toMatchObject({
+    data: {
+      imported: true,
+      templates: [{ type: 'goal', amount: 600 }],
+      cleanup: [{ role: 'sink', weight: 2 }],
+    },
+  });
+  await expect(
+    (
+      await request.get(`/api/budget/notes?${new URLSearchParams({ id })}`, {
+        headers,
+      })
+    ).json(),
+  ).resolves.toMatchObject({ note: { note } });
+});
+
 test('saves allocations and notes from the original Actual grid directly to D1', async ({
   page,
   browser,
