@@ -81,12 +81,9 @@ export default defineConfig(({ mode }) => {
           'process',
           'stream',
           'path',
-          'crypto',
           'timers',
           'util',
-          'zlib',
           'fs',
-          'assert',
           'buffer',
         ],
         globals: {
@@ -100,13 +97,10 @@ export default defineConfig(({ mode }) => {
       include: [
         'buffer',
         'process',
-        'assert',
-        'crypto-browserify',
         'path-browserify',
         'stream-browserify',
         'timers-browserify',
         'util',
-        'browserify-zlib',
       ],
     },
   };

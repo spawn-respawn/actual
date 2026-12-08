@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { Schema } from 'effect';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
@@ -8,6 +9,13 @@ import {
   replicaRowLimit,
   replicaTables,
 } from '#server/replica-format';
+
+const isRevision = Schema.is(
+  Schema.Struct({ revision: Schema.NonNegativeInt }),
+);
+const isColumn = Schema.is(
+  Schema.Struct({ name: Schema.String, type: Schema.String }),
+);
 
 export const GET: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
@@ -39,25 +47,32 @@ export const GET: APIRoute = async context => {
       DB.prepare(`SELECT * FROM "${name}" LIMIT ${replicaRowLimit + 1}`),
     ]),
   ]);
-  const revision = revisionResult.results[0]?.revision;
-  if (typeof revision !== 'number')
-    {return new Response(null, { status: 503, headers });}
-  const data = replicaTables.map((name, index) => ({
-    name,
-    columns: tables[index * 2].results.map(({ name, type }) => ({
+  const revisionRow = revisionResult.results[0];
+  if (!isRevision(revisionRow)) {
+    return new Response(null, { status: 503, headers });
+  }
+  const { revision } = revisionRow;
+  const data = [];
+  for (const [index, name] of replicaTables.entries()) {
+    const columns = tables[index * 2].results;
+    if (!columns.every(isColumn)) {
+      return new Response(null, { status: 503, headers });
+    }
+    data.push({
       name,
-      type,
-    })),
-    rows: tables[index * 2 + 1].results,
-  }));
+      columns: columns.map(({ name, type }) => ({ name, type })),
+      rows: tables[index * 2 + 1].results,
+    });
+  }
   if (data.some(table => table.rows.length > replicaRowLimit)) {
     return new Response(null, { status: 413, headers });
   }
   const body = new TextEncoder().encode(
     JSON.stringify({ version: 1, revision, tables: data }),
   );
-  if (body.byteLength > replicaByteLimit)
-    {return new Response(null, { status: 413, headers });}
+  if (body.byteLength > replicaByteLimit) {
+    return new Response(null, { status: 413, headers });
+  }
   return new Response(body, {
     headers: { ...headers, 'Content-Type': 'application/json' },
   });

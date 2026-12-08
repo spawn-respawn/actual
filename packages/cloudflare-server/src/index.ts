@@ -1,4 +1,4 @@
-import { Effect, Logger, Schema } from 'effect';
+import { Effect, Layer, Logger, Schema } from 'effect';
 
 import {
   ADDITIONAL_BUDGET_TABLES,
@@ -27,14 +27,10 @@ const isSnapshotKey = Schema.is(
   ),
 );
 
-function logHostedFailure(message: string) {
-  Effect.runSync(
-    Effect.logError(message).pipe(
-      Effect.annotateLogs('service', 'hosted-api'),
-      Effect.provide(Logger.json),
-    ),
-  );
-}
+const hostedLogger = Layer.merge(
+  Logger.json,
+  Layer.scopedDiscard(Effect.annotateLogsScoped({ service: 'hosted-api' })),
+);
 
 export { D1BudgetRepository } from './budget-repository';
 export type {
@@ -280,7 +276,11 @@ async function handleBudgetRequest(
       return Response.json({ error: error.message }, { status: 400 });
     }
     // Do not log database errors or request data; they can contain budget data.
-    logHostedFailure('Unexpected budget request failure');
+    Effect.runSync(
+      Effect.logError('Unexpected budget request failure').pipe(
+        Effect.provide(hostedLogger),
+      ),
+    );
     return Response.json({ error: 'budget request failed' }, { status: 500 });
   }
 
@@ -517,10 +517,12 @@ export async function serveHostedApi(
       config,
     );
   } catch (error) {
-    logHostedFailure(
-      error instanceof RuntimeConfigError
-        ? error.message
-        : 'Hosted API unavailable',
+    Effect.runSync(
+      Effect.logError(
+        error instanceof RuntimeConfigError
+          ? error.message
+          : 'Hosted API unavailable',
+      ).pipe(Effect.provide(hostedLogger)),
     );
     return applySecurityHeaders(
       Response.json({ status: 'misconfigured' }, { status: 503 }),

@@ -119,6 +119,43 @@ test('reopens the authenticated D1 budget at mobile width', async ({
   expect(workerRequests).toEqual([]);
 });
 
+test('keeps the selected D1 budget month when switching layouts', async ({
+  page,
+}) => {
+  test.skip(!astroUrl, 'Use an isolated Astro SPA preview');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/d1/budget');
+  const token = page.getByLabel('Owner token');
+  await token.fill('development-token');
+  await token.press('Enter');
+
+  const table = page.getByTestId('budget-table');
+  const desktopMonth = page.getByTestId('selected-budget-month').first();
+  const mobileMonth = page.locator('button[data-month]');
+  await expect(table).toBeVisible();
+  await expect(desktopMonth).toHaveAttribute('data-month', /^\d{4}-\d{2}$/);
+  const initialMonth = await desktopMonth.getAttribute('data-month');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const previousMonth = page.getByRole('button', { name: 'Previous month' });
+  await expect(previousMonth).toBeVisible();
+  await expect(desktopMonth).toHaveCount(0);
+  await expect(table).toBeVisible();
+  await expect(mobileMonth).toHaveAttribute('data-month', initialMonth ?? '');
+  await previousMonth.click();
+  await expect(mobileMonth).not.toHaveAttribute(
+    'data-month',
+    initialMonth ?? '',
+  );
+  const compactMonth = await mobileMonth.getAttribute('data-month');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(table).toBeVisible();
+  await expect(previousMonth).toHaveCount(0);
+  await expect(desktopMonth).toHaveAttribute('data-month', compactMonth ?? '');
+  await expect(page).toHaveURL(/\/d1\/budget$/);
+});
+
 test('creates a D1 account and edits a transaction in the original React register', async ({
   page,
   baseURL,
@@ -1287,6 +1324,39 @@ test('imports a category note and saves structured budget automations', async ({
       })
     ).json(),
   ).resolves.toMatchObject({ note: { note } });
+
+  // The note is now an import source only. Reopening the editor must load
+  // the saved definitions even if the note still contains legacy directives.
+  const changedNote = await request.put('/api/budget/notes', {
+    headers,
+    data: { id, note: '#goal 999' },
+  });
+  expect(changedNote.ok()).toBe(true);
+  await page.reload();
+  await row.hover();
+  await row
+    .getByRole('button', { name: 'Change category automations' })
+    .click();
+  const resaved = page.waitForResponse(
+    response =>
+      response.url().endsWith('/api/budget/automations') &&
+      response.request().postDataJSON()?.action === 'save',
+  );
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeVisible();
+  await expect(importButton).toHaveCount(0);
+  await save.click();
+  const savedAgain = await resaved;
+  expect(savedAgain.status()).toBe(204);
+  expect(savedAgain.request().postDataJSON()).toMatchObject({
+    entries: [
+      {
+        id,
+        templates: [{ type: 'goal', amount: 600 }],
+        cleanup: [{ role: 'sink', weight: 2 }],
+      },
+    ],
+  });
 });
 
 test('saves allocations and notes from the original Actual grid directly to D1', async ({

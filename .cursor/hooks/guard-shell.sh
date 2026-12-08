@@ -36,7 +36,7 @@ status=0
 err=$(printf '{"tool_input":{"command":%s}}' "$(jq -n --arg c "$cmd" '$c')" |
   "$ROOT/scripts/agent-hooks/git-guard.sh" 2>&1) || status=$?
 case "$status" in
-  0) allow ;;
-  2) deny "$err" ;;
-  *) deny "git-guard failed (exit $status): $err" ;;
+0) allow ;;
+2) deny "$err" ;;
+*) deny "git-guard failed (exit $status): $err" ;;
 esac

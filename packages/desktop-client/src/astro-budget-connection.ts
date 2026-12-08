@@ -1,3 +1,5 @@
+import { BudgetMonthSchema } from '@actual-app/cloudflare-server/budget-month-schema';
+import type { BudgetMonth } from '@actual-app/cloudflare-server/budget-month-schema';
 import {
   currentMonth as getCurrentMonth,
   sheetForMonth,
@@ -10,6 +12,7 @@ import type {
   NoteEntity,
 } from '@actual-app/core/types/models';
 import type { GlobalPrefs } from '@actual-app/core/types/prefs';
+import { Option, Schema } from 'effect';
 
 import { clearAstroBudgetReads } from './astro-budget-cache';
 import type * as BudgetReplica from './astro-budget-replica';
@@ -26,43 +29,12 @@ const recordReads = {
   payee_locations: 'payee-locations',
 } as const;
 
-type Amounts = { budgeted: number; balance: number; activity: number };
-type BudgetMonth = {
-  month: string;
-  mode: 'tracking' | 'envelope';
-  groups: Array<{
-    id: string;
-    name: string;
-    income: number;
-    hidden: number;
-    totals: Amounts;
-    categories: Array<
-      Amounts & {
-        id: string;
-        name: string;
-        income: number;
-        hidden: number;
-        carryover: boolean;
-      }
-    >;
-  }>;
-  totals: Amounts;
-  summary: {
-    income: number;
-    available?: number;
-    lastMonthOverspent?: number;
-    held?: number;
-    buffered?: number;
-    toBudget?: number;
-    fromLastMonth?: number;
-    budgetedIncome?: number;
-    budgetedSavings?: number;
-    actualSavings?: number;
-  };
-};
+const decodeBudgetMonth = Schema.decodeUnknownOption(BudgetMonthSchema);
 
 function toCells(budget: BudgetMonth) {
   const { totals, summary, groups } = budget;
+  const envelope = 'toBudget' in summary ? summary : undefined;
+  const tracking = 'budgetedIncome' in summary ? summary : undefined;
   const values = new Map<string, number | null>([
     [
       'total-budgeted',
@@ -71,10 +43,10 @@ function toCells(budget: BudgetMonth) {
     ['total-spent', totals.activity],
     ['total-leftover', totals.balance],
     ['total-income', summary.income],
-    ['available-funds', summary.available ?? null],
-    ['last-month-overspent', summary.lastMonthOverspent ?? null],
-    ['buffered-selected', summary.held ?? null],
-    ['buffered', summary.buffered ?? null],
+    ['available-funds', envelope?.available ?? null],
+    ['last-month-overspent', envelope?.lastMonthOverspent ?? null],
+    ['buffered-selected', envelope?.held ?? null],
+    ['buffered', envelope?.buffered ?? null],
     [
       'buffered-auto',
       groups
@@ -86,11 +58,11 @@ function toCells(budget: BudgetMonth) {
           0,
         ),
     ],
-    ['from-last-month', summary.fromLastMonth ?? null],
-    ['to-budget', summary.toBudget ?? null],
-    ['total-budget-income', summary.budgetedIncome ?? null],
-    ['total-saved', summary.budgetedSavings ?? null],
-    ['real-saved', summary.actualSavings ?? null],
+    ['from-last-month', envelope?.fromLastMonth ?? null],
+    ['to-budget', envelope?.toBudget ?? null],
+    ['total-budget-income', tracking?.budgetedIncome ?? null],
+    ['total-saved', tracking?.budgetedSavings ?? null],
+    ['real-saved', tracking?.actualSavings ?? null],
   ]);
   for (const group of groups) {
     values.set(`group-budget-${group.id}`, group.totals.budgeted);
@@ -130,8 +102,9 @@ async function readCategories() {
       let source: 'notes' | 'ui' = 'notes';
       if (category.template_settings) {
         try {
-          if (JSON.parse(category.template_settings)?.source === 'ui')
-            {source = 'ui';}
+          if (JSON.parse(category.template_settings)?.source === 'ui') {
+            source = 'ui';
+          }
         } catch {
           // Treat invalid imported settings as unmanaged.
         }
@@ -211,8 +184,10 @@ export function createAstroBudgetConnection() {
     if (cached) return cached;
     const request = budgetRequest(`month?month=${encodeURIComponent(month)}`)
       .then(async response => {
-        const budget: BudgetMonth = await response.json();
-        return { budget, cells: toCells(budget) };
+        const budget = decodeBudgetMonth(await response.json());
+        if (Option.isNone(budget))
+          {throw new Error('Invalid budget month response');}
+        return { budget: budget.value, cells: toCells(budget.value) };
       })
       .catch(error => {
         if (months.get(month) === request) months.delete(month);
@@ -755,8 +730,9 @@ export function createAstroBudgetConnection() {
         return { [id]: data.templates };
       }
       case 'budget/set-category-automations':
-        if (args.source !== 'ui')
-          {throw new Error('Use the legacy import action');}
+        if (args.source !== 'ui') {
+          throw new Error('Use the legacy import action');
+        }
         return write(
           'automations',
           'POST',

@@ -43,18 +43,7 @@ export default defineConfig({
   },
   plugins: [
     nodePolyfills({
-      include: [
-        'process',
-        'buffer',
-        'stream',
-        'path',
-        'crypto',
-        'timers',
-        'util',
-        'zlib',
-        'fs',
-        'assert',
-      ],
+      include: ['process', 'buffer', 'stream', 'path', 'timers', 'util', 'fs'],
       globals: {
         process: true,
         Buffer: true,

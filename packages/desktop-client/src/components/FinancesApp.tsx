@@ -44,6 +44,9 @@ import { Titlebar } from './Titlebar';
 import { Tour } from './tour/Tour';
 import { TourAutoOffer } from './tour/TourAutoOffer';
 import { TourProvider } from './tour/TourProvider';
+import { LoadComponent } from './util/LoadComponent';
+
+const loadBudget = () => import('./budget/ResponsiveBudget');
 
 function PageUnavailable() {
   const { t } = useTranslation();
@@ -281,7 +284,10 @@ export function FinancesApp() {
                             FallbackComponent={FeatureErrorFallback}
                             resetKeys={[location.pathname]}
                           >
-                            <NarrowAlternate name="Budget" />
+                            <LoadComponent
+                              name="ResponsiveBudget"
+                              importer={loadBudget}
+                            />
                           </ErrorBoundary>
                         }
                       />

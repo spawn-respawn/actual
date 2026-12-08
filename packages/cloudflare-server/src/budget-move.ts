@@ -1,45 +1,27 @@
-import { parseBudgetMonth, readBudgetMonth } from './budget-month';
+import { Option, Schema } from 'effect';
 
-type BudgetMove = { month: string; from: string; to: string } & (
-  | { action?: 'move'; amount: number }
-  | { action: 'cover'; amount?: number }
-);
-const toBudget = 'to-budget';
-const maxAmount = 2 ** 51 - 1;
+import {
+  budgetMoveAmount,
+  maxBudgetAmount,
+  parseBudgetMonth,
+  toBudget,
+} from './budget-domain';
+import { readBudgetMonth } from './budget-month';
+import { BudgetMoveSchema } from './budget-month-schema';
+import type { BudgetMove } from './budget-month-schema';
 
-function isCategory(value: unknown): value is string {
-  return (
-    typeof value === 'string' && Boolean(value.trim()) && value.length <= 256
-  );
-}
+const decodeBudgetMove = Schema.decodeUnknownOption(BudgetMoveSchema);
 
 export function parseBudgetMove(value: unknown): BudgetMove | null {
-  if (!value || typeof value !== 'object') return null;
-  const { month, from, to, amount, action } = value as Record<string, unknown>;
-  if (
-    typeof month !== 'string' ||
-    parseBudgetMonth(month) === null ||
-    !isCategory(from) ||
-    !isCategory(to) ||
-    from === to ||
-    (action !== undefined && action !== 'move' && action !== 'cover')
-  ) {
-    return null;
-  }
-  if (action === 'cover' && amount === undefined) {
-    return { month, from, to, action };
-  }
-  if (
-    typeof amount !== 'number' ||
-    !Number.isInteger(amount) ||
-    amount <= 0 ||
-    amount > maxAmount
-  ) {
-    return null;
-  }
-  return action === 'cover'
-    ? { month, from, to, amount, action }
-    : { month, from, to, amount };
+  const move = Option.getOrNull(decodeBudgetMove(value));
+  if (!move || move.action === 'cover') return move;
+  // Keep "move" the default without echoing it in the response.
+  return {
+    month: move.month,
+    from: move.from,
+    to: move.to,
+    amount: move.amount,
+  };
 }
 
 export async function moveBudgetMoney(db: D1Database, input: BudgetMove) {
@@ -49,32 +31,15 @@ export async function moveBudgetMoney(db: D1Database, input: BudgetMove) {
   const to = input.to === toBudget ? null : input.to;
   if (input.from === input.to) return 0;
   const expectedChanges = from && to ? 2 : 1;
-  let amount = input.amount ?? 0;
-  let revision: number | null = null;
-  if (input.action === 'cover' || from === null) {
-    // The revision comes from the same D1 batch as the balances. Do not
-    // commit a transfer calculated against a superseded month projection.
-    const budget = await readBudgetMonth(db, month);
-    const available = budget.summary.toBudget;
-    if (available === undefined) return 0;
-    const categories = new Map(
-      budget.groups
-        .filter(group => !group.income)
-        .flatMap(group => group.categories.filter(category => !category.income))
-        .map(category => [category.id, category.balance]),
-    );
-    const source = from === null ? available : categories.get(from);
-    const destination = to === null ? available : categories.get(to);
-    if (source === undefined || destination === undefined) return 0;
-    amount =
-      input.action === 'cover'
-        ? Math.min(input.amount ?? Infinity, source, -destination)
-        : Math.min(amount, source);
-    revision = budget.revision;
-  }
-  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > maxAmount) {
-    return 0;
-  }
+  // The revision comes from the same D1 batch as the balances. Do not
+  // commit a transfer calculated against a superseded month projection.
+  const budget =
+    input.action === 'cover' || from === null
+      ? await readBudgetMonth(db, month)
+      : undefined;
+  const amount = budgetMoveAmount(input, budget);
+  if (amount === 0) return 0;
+  const revision = budget?.revision ?? null;
   // Materialize the resulting allocations before either write. If a category,
   // record key, or amount is no longer usable, neither allocation is changed.
   const noteId = `budget-${input.month}`;
@@ -122,7 +87,15 @@ export async function moveBudgetMoney(db: D1Database, input: BudgetMove) {
       FROM eligible WHERE (SELECT COUNT(*) FROM eligible) = ?6
       ON CONFLICT (table_name, record_key) DO UPDATE SET row_json = excluded.row_json
     `)
-      .bind(month, from, to, amount, maxAmount, expectedChanges, revision),
+      .bind(
+        month,
+        from,
+        to,
+        amount,
+        maxBudgetAmount,
+        expectedChanges,
+        revision,
+      ),
     // changes() refers to the allocation statement immediately above. The
     // note and revision are part of the same atomic D1 batch as that write.
     db

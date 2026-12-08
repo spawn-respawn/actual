@@ -12,8 +12,8 @@ require_jq advisory
 file=$(jq -r '.tool_input.file_path // empty')
 [ -n "$file" ] && [ -f "$file" ] || exit 0
 case "$file" in
-  *.tsx) ;;
-  *) exit 0 ;;
+*.tsx) ;;
+*) exit 0 ;;
 esac
 
 dir=$(dirname "$file")
@@ -34,9 +34,9 @@ BIN="$ROOT/node_modules/.bin"
 
 out=$(cd "$ROOT" && "$BIN/oxlint" -D react/no-multi-comp "$abs" 2>&1)
 case "$out" in
-  *no-multi-comp*)
-    echo "Prefer one component per file — this new file defines multiple components; split them into separate files (AGENTS.md)." >&2
-    exit 2
-    ;;
+*no-multi-comp*)
+  echo "Prefer one component per file — this new file defines multiple components; split them into separate files (AGENTS.md)." >&2
+  exit 2
+  ;;
 esac
 exit 0

@@ -1,5 +1,6 @@
 // @ts-strict-ignore
-import { createHash } from 'node:crypto';
+import { md5 } from '@noble/hashes/legacy';
+import { bytesToHex } from '@noble/hashes/utils';
 
 import { makeViews, schema, schemaConfig } from './aql';
 import * as db from './db';
@@ -20,7 +21,8 @@ async function updateViews() {
   const { value: hash } = row || {};
 
   const views = makeViews(schema, schemaConfig);
-  const currentHash = createHash('md5').update(views).digest('hex');
+  // Keep existing budgets' view fingerprints unchanged across runtimes.
+  const currentHash = bytesToHex(md5(views));
 
   if (hash !== currentHash) {
     db.execQuery(views);

@@ -1,17 +1,10 @@
 // @ts-strict-ignore
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import { GridList, GridListItem } from 'react-aria-components';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { Card } from '@actual-app/components/card';
-import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
 import { SvgLogo } from '@actual-app/components/icons/logo';
 import {
   SvgArrowThinLeft,
@@ -34,7 +27,6 @@ import type { TransObjectLiteral } from '@actual-app/core/types/util';
 import { sync } from '#app/appSlice';
 import { isAstroBudget } from '#astro-budget-mode';
 import {
-  useBudgetActions,
   useCreateCategoryGroupMutation,
   useCreateCategoryMutation,
   useDeleteCategoryGroupMutation,
@@ -44,7 +36,7 @@ import {
   useSortCategoriesMutation,
 } from '#budget';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
-import { prewarmMonth } from '#components/budget/util';
+import type { BudgetLayoutProps } from '#components/budget/ResponsiveBudget';
 import { FinancialText } from '#components/FinancialText';
 import { MobilePageHeader, Page } from '#components/Page';
 import { SyncRefresh } from '#components/SyncRefresh';
@@ -55,9 +47,7 @@ import { useLocale } from '#hooks/useLocale';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { useOverspentCategories } from '#hooks/useOverspentCategories';
-import { SheetNameProvider } from '#hooks/useSheetName';
 import { useSheetValue } from '#hooks/useSheetValue';
-import { useSpreadsheet } from '#hooks/useSpreadsheet';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useTransactions } from '#hooks/useTransactions';
 import { useUndo } from '#hooks/useUndo';
@@ -68,39 +58,23 @@ import { envelopeBudget } from '#spreadsheet/bindings';
 
 import { BudgetTable, PILL_STYLE } from './BudgetTable';
 
-function isBudgetType(input?: string): input is 'envelope' | 'tracking' {
-  return ['envelope', 'tracking'].includes(input);
-}
-
-export function BudgetPage() {
+export function CompactBudget({
+  startMonth,
+  monthBounds,
+  budgetType,
+  categories,
+  categoryGroups,
+  onMonthSelect,
+  applyBudgetAction,
+}: BudgetLayoutProps) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const {
-    data: { list: categories, grouped: categoryGroups } = {
-      list: [],
-      grouped: [],
-    },
-  } = useCategories();
-  const [budgetTypePref] = useSyncedPref('budgetType');
-  const budgetType = isBudgetType(budgetTypePref) ? budgetTypePref : 'envelope';
   const goalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
   const goalTemplatesUIEnabled = useFeatureFlag('goalTemplatesUIEnabled');
-  const spreadsheet = useSpreadsheet();
-
-  const currMonth = monthUtils.currentMonth();
-  const [startMonth = currMonth, setStartMonthPref] =
-    useLocalPref('budget.startMonth');
-  const [monthBounds, setMonthBounds] = useState({
-    start: startMonth,
-    end: startMonth,
-  });
-  // const [editMode, setEditMode] = useState(false);
-  const [initialized, setInitialized] = useState(false);
   const [_numberFormat] = useSyncedPref('numberFormat');
   const numberFormat = _numberFormat || 'comma-dot';
   const [hideFraction] = useSyncedPref('hideFraction');
   const dispatch = useDispatch();
-  const applyBudgetAction = useBudgetActions();
   const createCategory = useCreateCategoryMutation();
   const saveCategory = useSaveCategoryMutation();
   const deleteCategory = useDeleteCategoryMutation();
@@ -109,22 +83,9 @@ export function BudgetPage() {
   const deleteCategoryGroup = useDeleteCategoryGroupMutation();
   const sortCategories = useSortCategoriesMutation();
 
-  useEffect(() => {
-    async function init() {
-      const { start, end } = await send('get-budget-bounds');
-      setMonthBounds({ start, end });
-
-      await prewarmMonth(budgetType, spreadsheet, startMonth);
-
-      setInitialized(true);
-    }
-
-    void init();
-  }, [budgetType, startMonth, dispatch, spreadsheet]);
-
   const onBudgetAction = useCallback(
     async (month, type, args) => {
-      applyBudgetAction.mutate({ month, type, args });
+      applyBudgetAction({ month, type, args });
     },
     [applyBudgetAction],
   );
@@ -225,7 +186,7 @@ export function BudgetPage() {
 
   const onApplyBudgetTemplatesInGroup = useCallback(
     async categories => {
-      applyBudgetAction.mutate({
+      applyBudgetAction({
         month: startMonth,
         type: 'apply-multiple-templates',
         args: {
@@ -282,26 +243,6 @@ export function BudgetPage() {
     },
     [categories, dispatch, onSaveCategory],
   );
-
-  const onPrevMonth = useCallback(async () => {
-    const month = monthUtils.subMonths(startMonth, 1);
-    await prewarmMonth(budgetType, spreadsheet, month);
-    setStartMonthPref(month);
-    setInitialized(true);
-  }, [budgetType, setStartMonthPref, spreadsheet, startMonth]);
-
-  const onNextMonth = useCallback(async () => {
-    const month = monthUtils.addMonths(startMonth, 1);
-    await prewarmMonth(budgetType, spreadsheet, month);
-    setStartMonthPref(month);
-    setInitialized(true);
-  }, [budgetType, setStartMonthPref, spreadsheet, startMonth]);
-
-  const onCurrentMonth = useCallback(async () => {
-    await prewarmMonth(budgetType, spreadsheet, currMonth);
-    setStartMonthPref(currMonth);
-    setInitialized(true);
-  }, [budgetType, setStartMonthPref, spreadsheet, currMonth]);
 
   // const onOpenMonthActionMenu = () => {
   //   const options = [
@@ -537,22 +478,6 @@ export function BudgetPage() {
     onToggleHiddenCategories,
   ]);
 
-  if (!categoryGroups || !initialized) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: theme.mobilePageBackground,
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: 25,
-        }}
-      >
-        <AnimatedLoading width={25} height={25} />
-      </View>
-    );
-  }
-
   return (
     <Page
       padding={0}
@@ -563,8 +488,12 @@ export function BudgetPage() {
               month={startMonth}
               monthBounds={monthBounds}
               onOpenMonthMenu={onOpenBudgetMonthMenu}
-              onPrevMonth={onPrevMonth}
-              onNextMonth={onNextMonth}
+              onPrevMonth={() =>
+                onMonthSelect(monthUtils.subMonths(startMonth, 1))
+              }
+              onNextMonth={() =>
+                onMonthSelect(monthUtils.addMonths(startMonth, 1))
+              }
             />
           }
           leftContent={
@@ -590,7 +519,7 @@ export function BudgetPage() {
             !monthUtils.isCurrentMonth(startMonth) && (
               <Button
                 variant="bare"
-                onPress={onCurrentMonth}
+                onPress={() => onMonthSelect(monthUtils.currentMonth())}
                 aria-label={t('Today')}
                 style={{ margin: 10 }}
               >
@@ -601,35 +530,33 @@ export function BudgetPage() {
         />
       }
     >
-      <SheetNameProvider name={monthUtils.sheetForMonth(startMonth)}>
-        <SyncRefresh
-          onSync={async () => {
-            if (isAstroBudget) {
-              window.location.reload();
-            } else {
-              void dispatch(sync());
-            }
-          }}
-        >
-          {({ onRefresh }) => (
-            <>
-              <Banners month={startMonth} onBudgetAction={onBudgetAction} />
-              <BudgetTable
-                // This key forces the whole table rerender when the number
-                // format changes
-                key={`${numberFormat}${hideFraction}`}
-                categoryGroups={categoryGroups}
-                month={startMonth}
-                onShowBudgetSummary={onShowBudgetSummary}
-                onBudgetAction={onBudgetAction}
-                onRefresh={onRefresh}
-                onEditCategoryGroup={onOpenCategoryGroupMenuModal}
-                onEditCategory={onOpenCategoryMenuModal}
-              />
-            </>
-          )}
-        </SyncRefresh>
-      </SheetNameProvider>
+      <SyncRefresh
+        onSync={async () => {
+          if (isAstroBudget) {
+            window.location.reload();
+          } else {
+            void dispatch(sync());
+          }
+        }}
+      >
+        {({ onRefresh }) => (
+          <>
+            <Banners month={startMonth} onBudgetAction={onBudgetAction} />
+            <BudgetTable
+              // This key forces the whole table rerender when the number
+              // format changes
+              key={`${numberFormat}${hideFraction}`}
+              categoryGroups={categoryGroups}
+              month={startMonth}
+              onShowBudgetSummary={onShowBudgetSummary}
+              onBudgetAction={onBudgetAction}
+              onRefresh={onRefresh}
+              onEditCategoryGroup={onOpenCategoryGroupMenuModal}
+              onEditCategory={onOpenCategoryMenuModal}
+            />
+          </>
+        )}
+      </SyncRefresh>
     </Page>
   );
 }

@@ -11,6 +11,7 @@
   },
   "exports": {
     "./account-queries": "./src/account-queries.ts",
+    "./budget-month-schema": "./src/budget-month-schema.ts",
     "./replica-format": "./src/replica-format.ts",
     "./transaction-read-spec": "./src/transaction-read-spec.ts"
   },

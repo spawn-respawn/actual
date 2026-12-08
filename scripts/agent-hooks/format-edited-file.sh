@@ -20,15 +20,15 @@ BIN="$ROOT/node_modules/.bin"
 [ -x "$BIN/oxfmt" ] || exit 0
 
 case "$file" in
-  *.js | *.mjs | *.jsx | *.ts | *.tsx | *.md | *.json | *.yml | *.yaml)
-    "$BIN/oxfmt" --no-error-on-unmatched-pattern "$file" >/dev/null 2>&1
-    ;;
+*.js | *.mjs | *.jsx | *.ts | *.tsx | *.md | *.json | *.yml | *.yaml)
+  "$BIN/oxfmt" --no-error-on-unmatched-pattern "$file" >/dev/null 2>&1
+  ;;
 esac
 
 case "$file" in
-  *.js | *.mjs | *.jsx | *.ts | *.tsx)
-    "$BIN/oxlint" --fix --quiet "$file" >/dev/null 2>&1
-    ;;
+*.js | *.mjs | *.jsx | *.ts | *.tsx)
+  "$BIN/oxlint" --fix --quiet "$file" >/dev/null 2>&1
+  ;;
 esac
 
 exit 0

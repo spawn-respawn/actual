@@ -6,17 +6,34 @@ import { fileURLToPath } from 'node:url';
 import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import cloudflare from '@astrojs/cloudflare';
 import { defineConfig } from 'astro/config';
+import { Config, Effect } from 'effect';
 
 import { spaDemo, spaDemoDirectory } from './astro/spa-demo.mjs';
 
-const wranglerConfig =
-  process.env.ACTUAL_ASTRO_WRANGLER_CONFIG ?? './wrangler.astro.jsonc';
+const enabled = name =>
+  Config.string(name).pipe(
+    Config.withDefault('0'),
+    Config.map(value => value === '1'),
+  );
+const { wranglerConfig, serveSpaBuild, spaDemoEnabled, d1State } =
+  Effect.runSync(
+    Config.all({
+      wranglerConfig: Config.string('ACTUAL_ASTRO_WRANGLER_CONFIG').pipe(
+        Config.withDefault('./wrangler.astro.jsonc'),
+      ),
+      serveSpaBuild: enabled('ACTUAL_ASTRO_SPA'),
+      spaDemoEnabled: enabled('ACTUAL_SPA_DEMO'),
+      d1State: Config.string('ACTUAL_D1_STATE').pipe(
+        Config.withDefault(
+          fileURLToPath(new URL('./.wrangler/state', import.meta.url)),
+        ),
+      ),
+    }),
+  );
 const hostedPreview =
   wranglerConfig.endsWith('/wrangler.astro-preview.jsonc') ||
   wranglerConfig === 'wrangler.astro-preview.jsonc';
-const serveSpaBuild = process.env.ACTUAL_ASTRO_SPA === '1';
-const showOriginalApp =
-  process.env.ACTUAL_SPA_DEMO === '1' && process.argv.includes('dev');
+const showOriginalApp = spaDemoEnabled && process.argv.includes('dev');
 
 if (serveSpaBuild) {
   try {
@@ -104,10 +121,6 @@ export default defineConfig({
     imageService: 'passthrough',
     remoteBindings: false,
     inspectorPort: false,
-    persistState: {
-      path:
-        process.env.ACTUAL_D1_STATE ??
-        fileURLToPath(new URL('./.wrangler/state', import.meta.url)),
-    },
+    persistState: { path: d1State },
   }),
 });

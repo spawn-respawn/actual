@@ -1,5 +1,3 @@
-export { Budget } from '#components/budget';
-
 export { Schedules } from '#components/schedules';
 export { Schedules as ScheduleEdit } from '#components/schedules';
 

@@ -18,9 +18,8 @@ function send(id: string, body?: unknown, authenticated = true) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   // A Bearer request does not read cookies.
-  return ALL({ request, url, cookies: { get: () => undefined } } as Parameters<
-    typeof ALL
-  >[0]);
+  const context = { request, url, cookies: { get: () => undefined } };
+  return ALL(context as unknown as Parameters<typeof ALL>[0]);
 }
 
 describe('offline note replay', () => {

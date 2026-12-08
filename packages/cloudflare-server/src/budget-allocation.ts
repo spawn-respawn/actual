@@ -1,29 +1,13 @@
-import { parseBudgetMonth } from './budget-month';
+import { Option, Schema } from 'effect';
 
-type AllocationEdit = {
-  month: string;
-  category: string;
-  amount: number;
-  mode: 'envelope' | 'tracking';
-};
+import { parseBudgetMonth } from './budget-domain';
+import { AllocationEditSchema } from './budget-month-schema';
+import type { AllocationEdit } from './budget-month-schema';
+
+const decodeAllocationEdit = Schema.decodeUnknownOption(AllocationEditSchema);
 
 export function parseAllocationEdit(value: unknown): AllocationEdit | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { month, category, amount, mode } = value as Record<string, unknown>;
-  if (
-    typeof month !== 'string' ||
-    parseBudgetMonth(month) === null ||
-    typeof category !== 'string' ||
-    !category.trim() ||
-    category.length > 256 ||
-    typeof amount !== 'number' ||
-    !Number.isInteger(amount) ||
-    Math.abs(amount) >= 2 ** 51 ||
-    (mode !== 'envelope' && mode !== 'tracking')
-  ) {
-    return null;
-  }
-  return { month, category, amount, mode };
+  return Option.getOrNull(decodeAllocationEdit(value));
 }
 
 export async function setBudgetAllocation(
