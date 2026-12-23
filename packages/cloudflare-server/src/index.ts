@@ -1,4 +1,4 @@
-import { Effect, Layer, Logger, Schema } from 'effect';
+import { Schema } from 'effect';
 
 import { handleAccountRequest } from './auth';
 import {
@@ -13,6 +13,7 @@ import type {
   TransactionPatch,
 } from './budget-repository';
 import { loadRuntimeConfig, RuntimeConfigError } from './config';
+import { handleCorsProxyRequest } from './cors-proxy';
 import { runD1Query } from './effect-d1';
 import {
   HostedPayloadTooLarge,
@@ -20,6 +21,16 @@ import {
   RevisionConflict,
 } from './hosted-errors';
 import { JsonObject } from './hosted-schema';
+import {
+  BUILD_INFO,
+  logFailure,
+  logStructured,
+  observeResponse,
+  recordFailure,
+  requestIdFor,
+  routeMetricKey,
+  runtimeMetrics,
+} from './observability';
 import { applySecurityHeaders } from './security-headers';
 
 const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
@@ -30,11 +41,6 @@ const isSnapshotKey = Schema.is(
     Schema.startsWith('budgets/hosted-budget/snapshots/'),
     Schema.maxLength(512),
   ),
-);
-
-const hostedLogger = Layer.merge(
-  Logger.json,
-  Layer.scopedDiscard(Effect.annotateLogsScoped({ service: 'hosted-api' })),
 );
 
 export { D1BudgetRepository } from './budget-repository';
@@ -61,6 +67,12 @@ export type Env = {
   SESSION_SIGNING_KEY?: string;
   SESSION_TTL_SECONDS?: string | number;
   SINGLE_USER_TOKEN?: string;
+  GITHUB_TOKEN?: string;
+  LOG_REQUESTS?: string;
+  CORS_PROXY_ENABLED?: string;
+  CORS_PROXY_ALLOWED_ORIGINS?: string;
+  CORS_PROXY_ALLOWLIST_URL?: string;
+  CORS_PROXY_ALLOWLIST_TTL_SECONDS?: string | number;
 };
 
 async function handleRequest(
@@ -68,17 +80,30 @@ async function handleRequest(
   env: Env,
   pathname: string,
   browserRegister: boolean,
+  requestId: string,
 ): Promise<Response> {
   if (pathname !== '/health') {
     if (pathname.startsWith('/account/')) {
       return handleAccountRequest(request, env, pathname);
     }
+    if (pathname.startsWith('/cors-proxy')) {
+      return handleCorsProxyRequest(request, env, pathname);
+    }
     if (pathname.startsWith('/budget/')) {
-      return handleBudgetRequest(request, env, pathname, browserRegister);
+      return handleBudgetRequest(
+        request,
+        env,
+        pathname,
+        browserRegister,
+        requestId,
+      );
     }
     if (pathname === '/list-user-files') {
       return handleHostedFileList(request, env);
     }
+    if (pathname === '/mode') return handleMode(env);
+    if (pathname === '/info') return handleInfo();
+    if (pathname === '/metrics') return handleMetrics();
     return new Response('Not found', { status: 404 });
   }
 
@@ -98,6 +123,29 @@ async function handleRequest(
     { status: 'ok' },
     { headers: { [CLOUDFLARE_HEALTH_HEADER]: 'true' } },
   );
+}
+
+function handleMode(env: Env): Response {
+  const mode = env.ENVIRONMENT === 'production' ? 'production' : 'development';
+  return new Response(mode, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function handleInfo(): Response {
+  return Response.json(
+    { build: BUILD_INFO },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  );
+}
+
+function handleMetrics(): Response {
+  return Response.json(runtimeMetrics(), {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
 }
 
 function handleHostedFileList(request: Request, env: Env): Response {
@@ -138,6 +186,7 @@ async function handleBudgetRequest(
   env: Env,
   pathname: string,
   browserRegister: boolean,
+  requestId: string,
 ): Promise<Response> {
   if (!env.SINGLE_USER_TOKEN) {
     return Response.json(
@@ -264,12 +313,14 @@ async function handleBudgetRequest(
     }
   } catch (error) {
     if (error instanceof HostedPayloadTooLarge) {
+      recordFailure('budget_payload_too_large');
       return Response.json({ error: error.message }, { status: 413 });
     }
     if (error instanceof InvalidHostedRequest) {
       return Response.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof RevisionConflict) {
+      recordFailure('revision_conflict');
       return Response.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.startsWith('Transaction')) {
@@ -282,6 +333,7 @@ async function handleBudgetRequest(
       return Response.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.startsWith('Import')) {
+      recordFailure('import_failure');
       return Response.json({ error: error.message }, { status: 400 });
     }
     if (
@@ -296,12 +348,16 @@ async function handleBudgetRequest(
       return Response.json({ error: error.message }, { status: 400 });
     }
     // Do not log database errors or request data; they can contain budget data.
-    Effect.runSync(
-      Effect.logError('Unexpected budget request failure').pipe(
-        Effect.provide(hostedLogger),
-      ),
+    logFailure({
+      requestId,
+      route: '/budget',
+      kind: 'budget_request_failure',
+      status: 500,
+    });
+    return Response.json(
+      { error: 'budget request failed', requestId },
+      { status: 500 },
     );
-    return Response.json({ error: 'budget request failed' }, { status: 500 });
   }
 
   return new Response('Not found', { status: 404 });
@@ -529,28 +585,61 @@ export async function serveHostedApi(
   pathname?: string,
   browserRegister = false,
 ): Promise<Response> {
+  const requestId = requestIdFor(request);
+  const startedAt = Date.now();
+  const routePath = pathname ?? new URL(request.url).pathname;
+  const metricRoute = routeMetricKey(routePath);
+  let response: Response;
   try {
-    const route = pathname ?? new URL(request.url).pathname;
     const { DB } = env;
     if (!DB) throw new Error('Missing D1 binding');
     const config = loadRuntimeConfig(env);
-    return applySecurityHeaders(
-      await handleRequest(request, { ...env, DB }, route, browserRegister),
+    response = applySecurityHeaders(
+      await handleRequest(
+        request,
+        { ...env, DB },
+        routePath,
+        browserRegister,
+        requestId,
+      ),
       config,
     );
   } catch (error) {
-    Effect.runSync(
-      Effect.logError(
-        error instanceof RuntimeConfigError
-          ? error.message
-          : 'Hosted API unavailable',
-      ).pipe(Effect.provide(hostedLogger)),
-    );
-    return applySecurityHeaders(
-      Response.json({ status: 'misconfigured' }, { status: 503 }),
-      { isProduction: env.ENVIRONMENT === 'production' },
-    );
+    if (error instanceof RuntimeConfigError) {
+      recordFailure('runtime_configuration_error');
+      logStructured('error', 'hosted_api_misconfigured', {
+        requestId,
+        route: metricRoute,
+      });
+      response = applySecurityHeaders(
+        Response.json({ status: 'misconfigured' }, { status: 503 }),
+        { isProduction: env.ENVIRONMENT === 'production' },
+      );
+    } else {
+      logFailure({
+        requestId,
+        route: metricRoute,
+        kind: 'unhandled_request_error',
+        status: 500,
+      });
+      response = applySecurityHeaders(
+        Response.json(
+          { status: 'error', reason: 'internal-error', requestId },
+          { status: 500 },
+        ),
+        { isProduction: env.ENVIRONMENT === 'production' },
+      );
+    }
   }
+  return observeResponse({
+    request,
+    requestId,
+    route: metricRoute,
+    response,
+    startedAt,
+    logRequests:
+      env.ENVIRONMENT === 'production' || env.LOG_REQUESTS === 'true',
+  });
 }
 
 // Workers modules require a default export for their request handler.

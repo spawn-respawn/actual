@@ -60,11 +60,11 @@ after the behavior is implemented and covered by tests.
 - [ ] Port the `/sync` protocol with binary parsing, timestamp handling, Merkle state, and conflict resolution.
 - [ ] Implement per-budget or per-sync-group Durable Objects for serialized sync state.
 - [ ] Port admin user management, sharing, ACLs, ownership transfer, and access revocation.
-- [ ] Port server preferences, mode, info, and metrics endpoints with compatible response shapes.
+- [x] Port server preferences, mode, info, and metrics endpoints with compatible response shapes.
 - [ ] Port secret management with encrypted, versioned integration credentials.
 - [ ] Port OpenID/OAuth flows with durable callback state.
 - [ ] Port GoCardless, SimpleFIN, Pluggy, Akahu, and Enable Banking integrations using Worker-compatible APIs.
-- [ ] Port the CORS proxy with strict origin allowlists and Cloudflare caching.
+- [x] Port the CORS proxy with strict origin allowlists and Cloudflare caching.
 
 ## Authentication And Operations
 
@@ -72,7 +72,7 @@ after the behavior is implemented and covered by tests.
 - [x] Preserve bcrypt and Argon2id login compatibility during migration.
 - [ ] Add Worker-native password hashing, session expiry, token rotation, and forced re-login at cutover.
 - [ ] Add edge rate limiting for login, import, upload, and mutation endpoints.
-- [ ] Add request IDs, structured errors, logs, metrics, alerts, and failure instrumentation.
+- [x] Add request IDs, structured errors, logs, metrics, alerts, and failure instrumentation.
 - [ ] Add Cron or Durable Object alarm jobs for session cleanup, import cleanup, and snapshot cleanup.
 - [ ] Add R2 immutable snapshots, backup retention, restore tooling, and orphan cleanup.
 - [ ] Document deployment, migrations, secrets, backup, restore, incident response, and rollback procedures.

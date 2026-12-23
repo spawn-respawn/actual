@@ -1,4 +1,5 @@
 import { D1Repository } from './d1-repository';
+import { recordFailure } from './observability';
 import { hashPassword, isValidPassword, verifyPassword } from './password';
 
 const RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
@@ -102,9 +103,11 @@ async function bootstrap(
   const key = await rateLimitKey(request);
   const now = Math.floor(Date.now() / 1000);
   if (await isRateLimited(env.DB, key, now)) {
+    recordFailure('auth_rate_limited');
     return errorResponse(429, 'too-many-requests');
   }
   const fail = async (status: number, reason: string): Promise<Response> => {
+    recordFailure('auth_failure');
     await recordAuthFailure(env.DB, key, now);
     return errorResponse(status, reason);
   };
@@ -158,9 +161,11 @@ async function login(
   const key = await rateLimitKey(request);
   const now = Math.floor(Date.now() / 1000);
   if (await isRateLimited(env.DB, key, now)) {
+    recordFailure('auth_rate_limited');
     return errorResponse(429, 'too-many-requests');
   }
   const fail = async (reason = 'invalid-password'): Promise<Response> => {
+    recordFailure('auth_failure');
     await recordAuthFailure(env.DB, key, now);
     return errorResponse(400, reason);
   };
@@ -282,6 +287,7 @@ async function authenticate(
 ): Promise<AuthenticatedSession | Response> {
   const token = sessionToken(request, body);
   if (token === null) {
+    recordFailure('auth_unauthorized');
     return errorResponse(401, 'unauthorized', 'token-not-found');
   }
   const tokenHash = await hashToken(token);

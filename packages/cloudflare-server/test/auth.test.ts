@@ -125,6 +125,16 @@ describe('account auth parity', () => {
       },
     });
 
+    const invalidPrefs = await post(
+      '/account/server-prefs',
+      { prefs: 'invalid' },
+      { 'X-ACTUAL-TOKEN': token },
+    );
+    expect(invalidPrefs.status).toBe(400);
+    await expect(invalidPrefs.json()).resolves.toEqual({
+      status: 'error',
+      reason: 'invalid-prefs',
+    });
     const prefs = await post(
       '/account/server-prefs',
       { prefs: { 'flags.plugins': true, mode: 'strict' } },
@@ -145,6 +155,18 @@ describe('account auth parity', () => {
           { key: 'flags.plugins', value: 'true' },
           { key: 'mode', value: 'strict' },
         ],
+      }),
+    );
+
+    const validateWithPrefs = await get('/account/validate', {
+      'X-ACTUAL-TOKEN': token,
+    });
+    await expect(validateWithPrefs.json()).resolves.toEqual(
+      expect.objectContaining({
+        status: 'ok',
+        data: expect.objectContaining({
+          prefs: { 'flags.plugins': 'true', mode: 'strict' },
+        }),
       }),
     );
 

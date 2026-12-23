@@ -307,6 +307,38 @@ sessions). Failed login and bootstrap attempts are durable-rate-limited to five
 per 15 minutes per client IP in `auth_rate_limits`. The hosted budget UI still
 uses the configured owner token until the client auth migration is wired in.
 
+## CORS proxy
+
+The Worker serves the plugin-store proxy at `/cors-proxy` (and `/api/cors-proxy`
+in the Astro deployment). It authorizes either a persisted session token or the
+configured `SINGLE_USER_TOKEN`, accepts only `GET` and `HEAD` proxy requests,
+and enforces the plugin-store repository allowlist plus GitHub API,
+raw-content, and release URL patterns. Private, loopback, link-local, and
+single-label hosts are blocked before fetch, redirects are revalidated, and
+only `GET`/`HEAD` responses are proxied. Incoming browser origins must match
+the request origin; add other trusted origins with a comma-separated
+`CORS_PROXY_ALLOWED_ORIGINS`. Set `CORS_PROXY_ENABLED=false` to close the route,
+`CORS_PROXY_ALLOWLIST_URL` to override the plugin-store allowlist URL,
+`CORS_PROXY_ALLOWLIST_TTL_SECONDS` to change its cache lifetime, and
+`GITHUB_TOKEN` as a Worker secret for GitHub API/raw/release requests. Successful
+responses from cacheable `GET` requests use the Cloudflare Cache API and
+`Cache-Control: public, max-age=300`.
+
+## Server metadata and observability
+
+`/mode` returns the runtime mode as plain text, `/info` returns the compatible
+`{ build: { name, description, version } }` shape, and `/metrics` returns
+`{ mem, uptime, runtime, requests, errors, byStatus, byRoute, failures }`.
+The same endpoints are available under `/api/` in the Astro deployment.
+Every response carries `X-Request-Id` (accepts a valid caller-supplied value or
+generates one). Structured `http_request` logs include request id, route,
+status, and duration; production request logging is enabled when
+`ENVIRONMENT=production` or `LOG_REQUESTS=true`. Server failures log a
+structured `request_failure` event; `request_failure` and `http_request` fields
+are intended for Cloudflare Workers Logs/Observability alerts. Metrics counters are
+per-isolate; use Workers Observability or an Analytics Engine binding for
+cross-isolate dashboards.
+
 ## D1 limits
 
 The hosted API enforces D1-safe limits instead of letting oversized writes fail
