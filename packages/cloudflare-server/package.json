@@ -22,6 +22,10 @@
     "start:spa-demo": "ACTUAL_SPA_DEMO=1 astro dev --port 4325 --ignore-lock",
     "build:astro": "astro build",
     "build:astro-spa": "ACTUAL_ASTRO_SPA=1 astro build",
+    "build:astro-production": "ACTUAL_ASTRO_SPA=1 ACTUAL_ASTRO_WRANGLER_CONFIG=./wrangler.astro-production.jsonc astro build",
+    "deploy:astro-production": "npm run build:astro-production && wrangler deploy --config dist/astro/server/wrangler.json",
+    "check:production": "node scripts/verify-production-config.mjs",
+    "rehearse:migration": "node scripts/rehearse-migration.mjs",
     "check:astro": "astro check --tsconfig astro/tsconfig.json",
     "dev": "vite dev",
     "import:sqlite": "node scripts/import-sqlite-to-d1.mjs",
@@ -37,6 +41,8 @@
   "dependencies": {
     "@actual-app/core": "file:../loot-core",
     "@effect/sql-d1": "^0.50.0",
+    "@noble/hashes": "^1.8.0",
+    "bcryptjs": "^3.0.3",
     "csv-parse": "^7.0.1",
     "effect": "^3.22.5"
   },

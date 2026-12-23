@@ -69,6 +69,17 @@ export type Session = {
   expiresAt: number;
 };
 
+export type PasswordAuth = {
+  id: string;
+  userId: string;
+  credential: string;
+  user: User;
+};
+
+export type SessionWithUser = Session & {
+  user: User;
+};
+
 type UserRow = {
   id: string;
   user_name: string;
@@ -100,6 +111,12 @@ type SessionRow = {
   user_id: string;
   auth_method: string;
   expires_at: number;
+};
+
+type AuthMethodRow = {
+  auth_id: string;
+  user_id: string;
+  credential: string;
 };
 
 type FileAccessRow = {
@@ -241,6 +258,101 @@ export class D1Repository {
         .bind(userId),
     ]);
     return true;
+  }
+
+  async findOwner(): Promise<User | null> {
+    const row = await this.database
+      .prepare('SELECT * FROM users WHERE owner = 1 ORDER BY id LIMIT 1')
+      .first<UserRow>();
+    return row === null ? null : toUser(row);
+  }
+
+  async getPasswordAuth(): Promise<PasswordAuth | null> {
+    const row = await this.database
+      .prepare(
+        `SELECT auth_methods.id AS auth_id, auth_methods.user_id,
+                auth_methods.credential,
+                users.*
+         FROM auth_methods
+         JOIN users ON users.id = auth_methods.user_id
+         WHERE auth_methods.method = 'password' AND users.owner = 1
+         ORDER BY auth_methods.created_at, auth_methods.id LIMIT 1`,
+      )
+      .first<AuthMethodRow & UserRow & { credential: string }>();
+    if (row === null) return null;
+    return {
+      id: row.auth_id,
+      userId: row.user_id,
+      credential: row.credential,
+      user: toUser(row),
+    };
+  }
+
+  async setPasswordAuth(userId: string, credential: string): Promise<void> {
+    await this.database
+      .prepare(
+        `INSERT INTO auth_methods (id, user_id, method, credential)
+         VALUES (?, ?, 'password', ?)
+         ON CONFLICT (user_id, method)
+         DO UPDATE SET credential = excluded.credential,
+           updated_at = CURRENT_TIMESTAMP`,
+      )
+      .bind(crypto.randomUUID(), userId, credential)
+      .run();
+  }
+
+  async getSessionWithUser(tokenHash: string): Promise<SessionWithUser | null> {
+    const row = await this.database
+      .prepare(
+        `SELECT sessions.token_hash, sessions.user_id, sessions.auth_method,
+                sessions.expires_at,
+                users.id AS user_record_id, users.user_name, users.display_name,
+                users.role, users.enabled, users.owner
+         FROM sessions
+         JOIN users ON users.id = sessions.user_id
+         WHERE sessions.token_hash = ?`,
+      )
+      .bind(tokenHash)
+      .first<SessionRow & UserRow & { user_record_id: string }>();
+    if (row === null) return null;
+    return {
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      authMethod: row.auth_method,
+      expiresAt: row.expires_at,
+      user: {
+        id: row.user_record_id,
+        userName: row.user_name,
+        displayName: row.display_name,
+        role: row.role,
+        enabled: row.enabled === 1,
+        owner: row.owner === 1,
+      },
+    };
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    await this.database
+      .prepare('DELETE FROM sessions WHERE token_hash = ?')
+      .bind(tokenHash)
+      .run();
+  }
+
+  async deleteSessionsForUser(
+    userId: string,
+    exceptTokenHash?: string,
+  ): Promise<void> {
+    if (exceptTokenHash === undefined) {
+      await this.database
+        .prepare('DELETE FROM sessions WHERE user_id = ?')
+        .bind(userId)
+        .run();
+      return;
+    }
+    await this.database
+      .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?')
+      .bind(userId, exceptTokenHash)
+      .run();
   }
 
   async getValidSession(

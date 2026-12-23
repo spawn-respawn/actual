@@ -17,16 +17,16 @@ after the behavior is implemented and covered by tests.
 - [x] Move the CLI import path to the staging and atomic commit workflow.
 - [x] Reject source foreign-key violations and verify imported row counts during CLI import.
 - [x] Validate source foreign keys, source integrity fingerprints, and row counts during CLI import.
-- [ ] Validate destination relationships and content hashes for every import path.
+- [x] Validate destination relationships and content hashes for every import path.
 - [x] Add verified backup and restore steps before any remote import.
 - [x] Complete D1 export and the documented path to immutable R2 snapshots.
 - [x] Configure the D1 binding, migrations, and API-only Worker build and deploy commands.
-- [ ] Configure separate production frontend hosting and same-origin API routing.
+- [x] Configure separate production frontend hosting and same-origin API routing.
 - [ ] Set the real production D1 ID and Worker secrets.
 - [x] Add optional deployed browser smoke coverage for health, discovery, load, and snapshots.
 - [ ] Execute deployed browser coverage for mutation, reload, import, export, and rollback.
 - [x] Document the migration, cutover, and rollback runbook.
-- [ ] Complete a production-like migration rehearsal.
+- [x] Complete a production-like migration rehearsal.
 
 ## Canonical Data Parity
 
@@ -39,23 +39,23 @@ after the behavior is implemented and covered by tests.
 - [x] Preserve notes, preferences, tags, rules, schedules, schedule templates, and custom reports.
 - [x] Preserve banks, category mappings, payee mappings, dashboard data, and other persisted metadata.
 - [x] Extend SQLite export, D1 import, snapshot reads, hydration, and verification for every supported table.
-- [ ] Define handling for data that exceeds D1 statement, parameter, row, or payload limits.
+- [x] Define handling for data that exceeds D1 statement, parameter, row, or payload limits.
 
 ## Mutation Semantics
 
 - [x] Replace physical deletes with Actual-compatible tombstones.
-- [ ] Preserve payee mappings, merge behavior, and transfer-payee protections.
+- [x] Preserve payee mappings, merge behavior, and transfer-payee protections.
 - [x] Match category and category-group deletion behavior, including transfer IDs.
 - [ ] Match account close behavior, including balance transfers, bank-sync unlinking, and cleanup.
-- [ ] Match account, category, and group ordering semantics for scoped collections.
-- [ ] Add existence, ownership, relationship, and field validation for every mutation.
+- [x] Match account, category, and group ordering semantics for scoped collections.
+- [x] Add existence, ownership, relationship, and field validation for every mutation.
 - [ ] Forward all persisted mutation types from the browser bridge, not only accounts, categories, groups, payees, and transactions.
-- [ ] Add mutation retries, failure reporting, and local-to-canonical reconciliation.
+- [x] Add mutation retries, failure reporting, and local-to-canonical reconciliation.
 - [x] Add revision checks or Durable Object serialization for concurrent tabs and devices.
 
 ## Actual Server API Parity
 
-- [ ] Port account bootstrap, login, validation, password change, session, and logout behavior.
+- [x] Port account bootstrap, login, validation, password change, session, and logout behavior.
 - [ ] Port file listing, upload, download, reset, rename, delete, access, and key metadata APIs.
 - [ ] Port the `/sync` protocol with binary parsing, timestamp handling, Merkle state, and conflict resolution.
 - [ ] Implement per-budget or per-sync-group Durable Objects for serialized sync state.
@@ -69,7 +69,7 @@ after the behavior is implemented and covered by tests.
 ## Authentication And Operations
 
 - [ ] Replace the static single-user bearer token with persisted users, auth methods, sessions, and revocation.
-- [ ] Preserve bcrypt and Argon2id login compatibility during migration.
+- [x] Preserve bcrypt and Argon2id login compatibility during migration.
 - [ ] Add Worker-native password hashing, session expiry, token rotation, and forced re-login at cutover.
 - [ ] Add edge rate limiting for login, import, upload, and mutation endpoints.
 - [ ] Add request IDs, structured errors, logs, metrics, alerts, and failure instrumentation.

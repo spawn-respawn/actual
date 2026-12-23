@@ -110,8 +110,9 @@ describe('D1BudgetRepository', () => {
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS import_runs (
          id TEXT PRIMARY KEY, source_fingerprint TEXT NOT NULL,
-         status TEXT NOT NULL, completed_at TEXT
-      )`,
+         status TEXT NOT NULL, completed_at TEXT,
+         source_content_hash TEXT, destination_content_hash TEXT
+       )`,
     ).run();
     await workerEnv.DB.prepare(
       `CREATE TABLE IF NOT EXISTS budget_files (
@@ -631,12 +632,123 @@ describe('D1BudgetRepository', () => {
         .bind('payee-source')
         .first(),
     ).resolves.toEqual({ tombstone: 1 });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT row_json FROM budget_records
+         WHERE table_name = 'payee_mapping' AND record_key = 'payee-source'`,
+      ).first(),
+    ).resolves.toEqual({
+      row_json: JSON.stringify({
+        id: 'payee-source',
+        targetId: 'payee-target',
+      }),
+    });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT row_json FROM budget_records
+         WHERE table_name = 'payee_mapping' AND record_key = 'mapping-1'`,
+      ).first(),
+    ).resolves.toEqual({
+      row_json: JSON.stringify({ targetId: 'payee-target' }),
+    });
   });
 
-  it('closes an account with a linked balance transfer', async () => {
+  it('rejects invalid entity fields and transfer payee deletion', async () => {
     await workerEnv.DB.batch([
       workerEnv.DB.prepare(
-        'INSERT INTO budget_accounts (id, name) VALUES (?, ?), (?, ?)',
+        "INSERT INTO budget_accounts (id, name) VALUES ('account-1', 'Checking')",
+      ),
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_payees (id, name, transfer_acct)
+         VALUES ('payee-transfer', '', 'account-1')`,
+      ),
+    ]);
+    const invalidField = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accounts: { updated: [{ id: 'account-1', unknownField: true }] },
+        }),
+      },
+    );
+    expect(invalidField.status).toBe(400);
+    const invalidType = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accounts: { updated: [{ id: 'account-1', closed: 'yes' }] },
+        }),
+      },
+    );
+    expect(invalidType.status).toBe(400);
+    const deleteTransfer = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payees: { deleted: [{ id: 'payee-transfer' }] },
+        }),
+      },
+    );
+    expect(deleteTransfer.status).toBe(400);
+    await expect(deleteTransfer.json()).resolves.toEqual({
+      error: 'Transfer payees cannot be deleted',
+    });
+  });
+
+  it('rejects merging into a transfer payee', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_accounts (id, name) VALUES ('account-1', 'Checking')",
+      ),
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_payees (id, name, transfer_acct)
+         VALUES ('payee-transfer', '', 'account-1'), ('payee-source', 'Source', NULL)`,
+      ),
+    ]);
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payeeMerges: [
+            { targetId: 'payee-transfer', mergeIds: ['payee-source'] },
+          ],
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: 'Transfer payees cannot be merge targets',
+    });
+  });
+
+  it('closes an account with a linked balance transfer and unlinks bank metadata', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_accounts
+         (id, name, account_id, bank, balance_current, account_sync_source,
+          bank_sync_status)
+         VALUES (?, ?, 'external', 'bank-1', 1000, 'goCardless', 'linked'),
+          (?, ?, NULL, NULL, NULL, NULL, NULL)`,
       ).bind('account-source', 'Source', 'account-target', 'Target'),
       workerEnv.DB.prepare(
         'INSERT INTO budget_payees (id, name, transfer_acct) VALUES (?, ?, ?), (?, ?, ?)',
@@ -671,16 +783,146 @@ describe('D1BudgetRepository', () => {
 
     expect(response.status).toBe(200);
     await expect(
-      workerEnv.DB.prepare('SELECT closed FROM budget_accounts WHERE id = ?')
+      workerEnv.DB.prepare(
+        `SELECT closed, account_id, bank, balance_current,
+                account_sync_source, bank_sync_status
+         FROM budget_accounts WHERE id = ?`,
+      )
         .bind('account-source')
         .first(),
-    ).resolves.toEqual({ closed: 1 });
+    ).resolves.toEqual({
+      closed: 1,
+      account_id: null,
+      bank: null,
+      balance_current: null,
+      account_sync_source: null,
+      bank_sync_status: null,
+    });
     await expect(
       workerEnv.DB.prepare(
         `SELECT COUNT(*) AS count FROM budget_transactions
          WHERE account_id = 'account-target' AND amount = 100 AND transferred_id IS NOT NULL`,
       ).first(),
     ).resolves.toEqual({ count: 1 });
+  });
+
+  it('deletes an empty account when closing it', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_accounts
+         (id, name, account_id, bank, account_sync_source)
+         VALUES ('empty-account', 'Empty', 'external', 'bank-1', 'goCardless')`,
+      ),
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_payees (id, name, transfer_acct) VALUES ('transfer-empty', '', 'empty-account')",
+      ),
+    ]);
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accountCloses: [{ id: 'empty-account' }],
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT closed, tombstone, account_id, bank, account_sync_source
+         FROM budget_accounts WHERE id = 'empty-account'`,
+      ).first(),
+    ).resolves.toEqual({
+      closed: 1,
+      tombstone: 1,
+      account_id: null,
+      bank: null,
+      account_sync_source: null,
+    });
+  });
+
+  it('reorders only the matching account collection', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_accounts
+         (id, name, offbudget, closed, tombstone, sort_order)
+         VALUES ('a1', 'A1', 0, 0, 0, 1), ('a2', 'A2', 0, 0, 0, 2),
+                ('a3', 'A3', 0, 0, 0, 3), ('off1', 'Off1', 1, 0, 0, 1),
+                ('off2', 'Off2', 1, 0, 0, 2), ('closed1', 'Closed1', 0, 1, 0, 1)`,
+      ),
+    ]);
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accountMoves: [{ id: 'a3', targetId: 'a1' }],
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const open = await workerEnv.DB.prepare(
+      `SELECT id FROM budget_accounts
+       WHERE offbudget = 0 AND closed = 0 AND tombstone = 0
+       ORDER BY sort_order, name, id`,
+    ).all<{ id: string }>();
+    expect(open.results.map(row => row.id)).toEqual(['a3', 'a1', 'a2']);
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT id, sort_order FROM budget_accounts
+         WHERE id IN ('off1', 'off2', 'closed1') ORDER BY id`,
+      ).all<{ id: string; sort_order: number }>(),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        results: [
+          { id: 'closed1', sort_order: 1 },
+          { id: 'off1', sort_order: 1 },
+          { id: 'off2', sort_order: 2 },
+        ],
+      }),
+    );
+  });
+
+  it('moves a category before the target category in its group', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_category_groups (id, name, is_income, sort_order)
+         VALUES ('group-1', 'Bills', 0, 1)`,
+      ),
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_categories
+         (id, name, category_group_id, is_income, sort_order)
+         VALUES ('c1', 'C1', 'group-1', 0, 1), ('c2', 'C2', 'group-1', 0, 2),
+                ('c3', 'C3', 'group-1', 0, 3)`,
+      ),
+    ]);
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          categoryMoves: [{ id: 'c3', groupId: 'group-1', targetId: 'c1' }],
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const rows = await workerEnv.DB.prepare(
+      `SELECT id FROM budget_categories WHERE category_group_id = 'group-1'
+       ORDER BY sort_order, id`,
+    ).all<{ id: string }>();
+    expect(rows.results.map(row => row.id)).toEqual(['c3', 'c1', 'c2']);
   });
 
   it('rejects import batches larger than the D1 batch limit', async () => {
@@ -862,5 +1104,124 @@ describe('D1BudgetRepository', () => {
         categoryId: 'category-1',
       }),
     ]);
+  });
+  it('stores content hashes for verified imports', async () => {
+    await repository.importRows(
+      'hashed-import',
+      'accounts',
+      [
+        {
+          id: 'account-1',
+          name: 'Checking',
+          accountId: null,
+          balanceCurrent: 1000,
+          balanceAvailable: null,
+          balanceLimit: null,
+          mask: null,
+          officialName: null,
+          type: 'checking',
+          subtype: null,
+          bank: null,
+          sortOrder: 0,
+          offbudget: false,
+          closed: false,
+          tombstone: false,
+        },
+      ],
+      true,
+    );
+    await repository.commitImport('hashed-import');
+    const row = await workerEnv.DB.prepare(
+      `SELECT status, source_content_hash, destination_content_hash
+       FROM import_runs WHERE id = 'hashed-import'`,
+    ).first<{
+      status: string;
+      source_content_hash: string;
+      destination_content_hash: string;
+    }>();
+    expect(row?.status).toBe('verified');
+    expect(row?.source_content_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(row?.destination_content_hash).toBe(row?.source_content_hash);
+  });
+
+  it('rejects imports with missing destination relationships before replacing data', async () => {
+    await workerEnv.DB.prepare(
+      `INSERT INTO budget_transactions (id, account_id, amount)
+       VALUES ('existing', NULL, 10)`,
+    ).run();
+    await repository.importRows(
+      'bad-relationships',
+      'transactions',
+      [
+        {
+          id: 'transaction-1',
+          accountId: 'missing-account',
+          payeeId: null,
+          categoryId: null,
+          amount: -100,
+          description: 'Power',
+          notes: null,
+          date: 20260903,
+          tombstone: false,
+          financialId: null,
+          type: null,
+          location: null,
+          error: null,
+          importedDescription: null,
+          startingBalanceFlag: false,
+          transferredId: null,
+          sortOrder: null,
+          isParent: false,
+          isChild: false,
+        },
+      ],
+      true,
+    );
+    await expect(repository.commitImport('bad-relationships')).rejects.toThrow(
+      'Import transaction references a missing account',
+    );
+    const existing = await workerEnv.DB.prepare(
+      "SELECT id FROM budget_transactions WHERE id = 'existing'",
+    ).first();
+    expect(existing).toEqual({ id: 'existing' });
+    const run = await workerEnv.DB.prepare(
+      "SELECT status FROM import_runs WHERE id = 'bad-relationships'",
+    ).first();
+    expect(run).toEqual({ status: 'started' });
+  });
+
+  it('rejects an import row that exceeds D1 limits', async () => {
+    const response = await SELF.fetch('https://example.com/budget/import', {
+      method: 'POST',
+      headers: {
+        'X-ACTUAL-TOKEN': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        importId: 'oversized-row',
+        table: 'accounts',
+        replace: true,
+        rows: [
+          {
+            id: 'account-1',
+            name: 'x'.repeat(2 * 1024 * 1024 + 1),
+            accountId: null,
+            balanceCurrent: null,
+            balanceAvailable: null,
+            balanceLimit: null,
+            mask: null,
+            officialName: null,
+            type: null,
+            subtype: null,
+            bank: null,
+            sortOrder: null,
+            offbudget: false,
+            closed: false,
+            tombstone: false,
+          },
+        ],
+      }),
+    });
+    expect(response.status).toBe(413);
   });
 });

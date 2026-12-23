@@ -3,6 +3,7 @@
   "name": "actual-cloudflare-server",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-01",
+  "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "ENVIRONMENT": "development",
     "SINGLE_USER_TOKEN": "development-token",

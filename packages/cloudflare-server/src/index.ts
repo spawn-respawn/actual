@@ -1,5 +1,6 @@
 import { Effect, Layer, Logger, Schema } from 'effect';
 
+import { handleAccountRequest } from './auth';
 import {
   ADDITIONAL_BUDGET_TABLES,
   D1BudgetRepository,
@@ -13,7 +14,11 @@ import type {
 } from './budget-repository';
 import { loadRuntimeConfig, RuntimeConfigError } from './config';
 import { runD1Query } from './effect-d1';
-import { InvalidHostedRequest, RevisionConflict } from './hosted-errors';
+import {
+  HostedPayloadTooLarge,
+  InvalidHostedRequest,
+  RevisionConflict,
+} from './hosted-errors';
 import { JsonObject } from './hosted-schema';
 import { applySecurityHeaders } from './security-headers';
 
@@ -54,6 +59,7 @@ export type Env = {
   SNAPSHOTS?: R2Bucket;
   ENVIRONMENT?: string;
   SESSION_SIGNING_KEY?: string;
+  SESSION_TTL_SECONDS?: string | number;
   SINGLE_USER_TOKEN?: string;
 };
 
@@ -64,6 +70,9 @@ async function handleRequest(
   browserRegister: boolean,
 ): Promise<Response> {
   if (pathname !== '/health') {
+    if (pathname.startsWith('/account/')) {
+      return handleAccountRequest(request, env, pathname);
+    }
     if (pathname.startsWith('/budget/')) {
       return handleBudgetRequest(request, env, pathname, browserRegister);
     }
@@ -254,6 +263,9 @@ async function handleBudgetRequest(
       });
     }
   } catch (error) {
+    if (error instanceof HostedPayloadTooLarge) {
+      return Response.json({ error: error.message }, { status: 413 });
+    }
     if (error instanceof InvalidHostedRequest) {
       return Response.json({ error: error.message }, { status: 400 });
     }
@@ -270,6 +282,14 @@ async function handleBudgetRequest(
       return Response.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.startsWith('Import')) {
+      return Response.json({ error: error.message }, { status: 400 });
+    }
+    if (
+      error instanceof Error &&
+      /^(Transfer|Account|Category|Payee|Move|Cannot|Destination|Unsupported|Invalid)\b/.test(
+        error.message,
+      )
+    ) {
       return Response.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof Error && error.message.includes('must be')) {
@@ -458,6 +478,8 @@ function parseSnapshot(value: unknown): BudgetSnapshot {
   ) {
     throw new Error('Import snapshot shape is invalid');
   }
+  // SAFETY: the shape checks above reject non-object records before the
+  // repository validates every imported row and relationship.
   return snapshot as unknown as BudgetSnapshot;
 }
 

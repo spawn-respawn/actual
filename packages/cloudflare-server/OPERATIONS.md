@@ -273,6 +273,54 @@ Serve a separate `@actual-app/web` browser build with COOP/COEP headers and
 route the same API paths to the Worker at the frontend origin. The API deploy
 command does not publish the frontend or configure that routing.
 
+## Deploy the production frontend and same-origin API
+
+The Astro Worker hosts the built React SPA, the Astro ledger, and the hosted API
+under one origin. Build the browser bundle first, verify the production config,
+apply migrations, set the owner-token secret, and deploy:
+
+```bash
+npm run build:browser
+npm run check:production --workspace=@actual-app/cloudflare-server
+npm exec -- wrangler d1 migrations apply DB --remote --config packages/cloudflare-server/wrangler.astro-production.jsonc
+npm exec -- wrangler secret put SINGLE_USER_TOKEN --config packages/cloudflare-server/wrangler.astro-production.jsonc
+npm run deploy:astro-production --workspace=@actual-app/cloudflare-server
+```
+
+`wrangler.astro-production.jsonc` uses the same production D1 database id as
+`wrangler.jsonc`, sets `ENVIRONMENT=production`, keeps Worker secrets out of
+variables, and runs the schedule cron. Its static assets binding serves hashed
+assets from the same origin while `/api/*` stays on the Worker. Attach the
+production hostname or custom route to the `actual-budget` Worker in the
+Cloudflare dashboard (or add it to the generated deploy config).
+
+## Worker account API
+
+The Worker exposes the compatible `/account` endpoints backed by D1:
+`/needs-bootstrap`, `/login-methods`, `/bootstrap`, `/login`, `/validate`,
+`/change-password`, `/server-prefs`, and `/logout`. New passwords use PBKDF2
+via Web Crypto; legacy bcrypt and Argon2id credentials are verified and
+upgraded to the Worker-native format on successful login. Sessions store only
+token hashes and rotate on each login; set `SESSION_TTL_SECONDS` to enable a
+finite session lifetime (the default matches the Node server's non-expiring
+sessions). Failed login and bootstrap attempts are durable-rate-limited to five
+per 15 minutes per client IP in `auth_rate_limits`. The hosted budget UI still
+uses the configured owner token until the client auth migration is wired in.
+
+## D1 limits
+
+The hosted API enforces D1-safe limits instead of letting oversized writes fail
+inside D1. Import and mutation batches are limited to 90 rows, and a row or
+string value larger than the 2 MiB D1 row limit is rejected with HTTP 413.
+Statements stay below D1's 100 KB SQL and 100-parameter limits; payee merges,
+category reassignment validation, and import verification page or chunk
+queries. The CLI importer rejects source foreign-key violations and oversized
+rows, verifies destination relationships and counts, and compares canonical
+SHA-256 content hashes before marking an import verified. Data that does not
+fit these limits must be split into a new budget or kept in R2 snapshots rather
+than silently truncated. Apply migration `0015_import_content_hashes.sql`
+before importing into an existing database.
+
 ## Backup
 
 Create and verify a backup immediately before a remote import:
@@ -294,8 +342,13 @@ npm run import:sqlite --workspace=@actual-app/cloudflare-server -- /path/to/acco
 ```
 
 The importer validates source foreign keys, stages all rows under an import ID,
-commits the replacement atomically, and verifies destination counts. It leaves
-the backup files in place if a later verification step fails.
+commits the replacement atomically, and verifies destination counts,
+destination relationships, and canonical SHA-256 content hashes. The browser
+`/budget/import/commit` path performs the same staged relationship and content
+hash checks before copy. A failed verification leaves the import run in
+`started` status with staging rows intact so the commit can be retried after
+fixing the source. The backup files are left in place if a later verification
+step fails.
 
 ## Optional R2 Snapshot (not part of the D1-only setup)
 
@@ -321,10 +374,24 @@ curl -X POST https://actual.example.com/budget/snapshot/restore \
 
 Restore verifies the object checksum before replacing D1 data.
 
+## Rehearse migration, backup, restore, and rollback
+
+Run the production-like rehearsal against an isolated local D1 state. It
+applies all migrations, imports a SQLite source, verifies content hashes,
+creates a checksummed backup, mutates the live state, restores the backup into a
+fresh D1 state, and verifies the restored hash and revision:
+
+```bash
+npm run rehearse:migration --workspace=@actual-app/cloudflare-server
+```
+
+Pass a source path to rehearse with a different budget database. The script
+uses temporary state directories and removes them when it finishes.
+
 ## Cutover And Rollback
 
 1. Announce a write freeze and stop the legacy server.
-2. Run a local import rehearsal and inspect all counts.
+2. Run `npm run rehearse:migration --workspace=@actual-app/cloudflare-server` and inspect all counts and hashes.
 3. Create the verified remote D1 backup.
 4. Apply production migrations and run the remote import.
 5. Exercise `/health`, `/list-user-files`, snapshot load, mutation, reload, and export.

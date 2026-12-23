@@ -3,6 +3,11 @@ import { writeFile } from 'node:fs/promises';
 
 import Database from 'better-sqlite3';
 
+import {
+  recordsFromSourceTables,
+  sourceBudgetHash,
+} from './lib/content-hash.mjs';
+
 const args = process.argv.slice(2);
 const inputPath = args[0];
 const outputPath = args[1];
@@ -67,10 +72,114 @@ const additionalTables = [
   'cleanup_groups',
   'tags',
 ];
+const accountRows = input.prepare('SELECT * FROM accounts').all();
+const categoryGroupRows = input.prepare('SELECT * FROM category_groups').all();
+const categoryRows = input.prepare('SELECT * FROM categories').all();
+const payeeRows = input.prepare('SELECT * FROM payees').all();
+const transactionRows = input.prepare('SELECT * FROM transactions').all();
+const availableTables = new Set(
+  input
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .pluck()
+    .all(),
+);
+const foreignKeyViolations = input.prepare('PRAGMA foreign_key_check').all();
+if (foreignKeyViolations.length > 0) {
+  input.close();
+  throw new Error(
+    `Source database has ${foreignKeyViolations.length} foreign-key violations`,
+  );
+}
+const additionalRows = additionalTables
+  .filter(table => availableTables.has(table))
+  .map(table => [table, input.prepare(`SELECT * FROM ${table}`).all()]);
+const recordRows = recordsFromSourceTables(additionalRows);
+const canonicalTransactions = transactionRows.map(row => ({
+  id: row.id,
+  account_id: row.acct,
+  payee_id: mappedPayees.get(row.payee ?? row.description) ?? row.payee ?? null,
+  category_id: row.category,
+  amount: row.amount ?? 0,
+  description: row.description,
+  notes: row.notes,
+  date: row.date,
+  financial_id: row.financial_id,
+  type: row.type,
+  location: row.location,
+  error: row.error,
+  imported_description: row.imported_description,
+  starting_balance_flag: row.starting_balance_flag,
+  transferred_id: row.transferred_id,
+  sort_order: row.sort_order,
+  is_parent: row.isParent,
+  is_child: row.isChild,
+  tombstone: row.tombstone,
+  parent_id: row.parent_id,
+  cleared: row.cleared ?? 1,
+  pending: row.pending ?? 0,
+  reconciled: row.reconciled ?? 0,
+  schedule: row.schedule,
+  raw_synced_data: row.raw_synced_data,
+}));
+const sourceContentHash = sourceBudgetHash({
+  accounts: accountRows.map(row => ({
+    id: row.id,
+    name: row.name ?? '',
+    account_id: row.account_id,
+    balance_current: row.balance_current,
+    balance_available: row.balance_available,
+    balance_limit: row.balance_limit,
+    mask: row.mask,
+    official_name: row.official_name,
+    type: row.type,
+    subtype: row.subtype,
+    bank: row.bank,
+    sort_order: row.sort_order,
+    offbudget: row.offbudget,
+    closed: row.closed,
+    tombstone: row.tombstone,
+    account_sync_source: row.account_sync_source,
+    last_reconciled: row.last_reconciled,
+    last_sync: row.last_sync,
+    bank_sync_status: row.bank_sync_status,
+    account_group_id: row.account_group_id,
+  })),
+  categoryGroups: categoryGroupRows.map(row => ({
+    id: row.id,
+    name: row.name ?? '',
+    is_income: row.is_income,
+    sort_order: row.sort_order,
+    tombstone: row.tombstone,
+    hidden: row.hidden ?? 0,
+  })),
+  categories: categoryRows.map(row => ({
+    id: row.id,
+    name: row.name ?? '',
+    is_income: row.is_income,
+    category_group_id: row.cat_group,
+    sort_order: row.sort_order,
+    tombstone: row.tombstone,
+    hidden: row.hidden ?? 0,
+    goal_def: row.goal_def,
+    cleanup_def: row.cleanup_def,
+    template_settings: row.template_settings,
+  })),
+  payees: payeeRows.map(row => ({
+    id: row.id,
+    name: row.name ?? '',
+    transfer_acct: row.transfer_acct,
+    favorite: row.favorite,
+    learn_categories: row.learn_categories,
+    tombstone: row.tombstone,
+    category: row.category,
+  })),
+  transactions: canonicalTransactions,
+  records: recordRows,
+});
 const statements = [
   'BEGIN TRANSACTION;',
-  `INSERT OR REPLACE INTO import_runs (id, source_fingerprint, status)
-   VALUES (${sqlLiteral(importId)}, ${sqlLiteral(sourceFingerprintMarker)}, 'started');`,
+  `INSERT OR REPLACE INTO import_runs (id, source_fingerprint, source_content_hash, status)
+   VALUES (${sqlLiteral(importId)}, ${sqlLiteral(sourceFingerprintMarker)}, ${sqlLiteral(sourceContentHash)}, 'started');`,
   `DELETE FROM budget_import_accounts WHERE import_id = ${sqlLiteral(importId)};`,
   `DELETE FROM budget_import_category_groups WHERE import_id = ${sqlLiteral(importId)};`,
   `DELETE FROM budget_import_categories WHERE import_id = ${sqlLiteral(importId)};`,
@@ -105,7 +214,7 @@ appendRows(
     'bank_sync_status',
     'account_group_id',
   ],
-  input.prepare('SELECT * FROM accounts').all(),
+  accountRows,
   row => [
     importId,
     row.id,
@@ -134,7 +243,7 @@ appendRows(
 appendRows(
   'budget_import_category_groups',
   ['import_id', 'id', 'name', 'is_income', 'sort_order', 'tombstone', 'hidden'],
-  input.prepare('SELECT * FROM category_groups').all(),
+  categoryGroupRows,
   row => [
     importId,
     row.id,
@@ -161,7 +270,7 @@ appendRows(
     'cleanup_def',
     'template_settings',
   ],
-  input.prepare('SELECT * FROM categories').all(),
+  categoryRows,
   row => [
     importId,
     row.id,
@@ -189,7 +298,7 @@ appendRows(
     'tombstone',
     'category',
   ],
-  input.prepare('SELECT * FROM payees').all(),
+  payeeRows,
   row => [
     importId,
     row.id,
@@ -232,14 +341,14 @@ appendRows(
     'schedule',
     'raw_synced_data',
   ],
-  input.prepare('SELECT * FROM transactions').all(),
+  canonicalTransactions,
   row => [
     importId,
     row.id,
-    row.acct,
-    mappedPayees.get(row.payee ?? row.description) ?? row.payee,
-    row.category,
-    row.amount ?? 0,
+    row.account_id,
+    row.payee_id,
+    row.category_id,
+    row.amount,
     row.description,
     row.notes,
     row.date,
@@ -251,38 +360,28 @@ appendRows(
     row.starting_balance_flag,
     row.transferred_id,
     row.sort_order,
-    row.isParent,
-    row.isChild,
+    row.is_parent,
+    row.is_child,
     row.tombstone,
     row.parent_id,
-    row.cleared ?? 1,
-    row.pending ?? 0,
-    row.reconciled ?? 0,
+    row.cleared,
+    row.pending,
+    row.reconciled,
     row.schedule,
     row.raw_synced_data,
   ],
 );
 
-const availableTables = new Set(
-  input
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-    .pluck()
-    .all(),
-);
-const foreignKeyViolations = input.prepare('PRAGMA foreign_key_check').all();
-if (foreignKeyViolations.length > 0) {
-  input.close();
-  throw new Error(
-    `Source database has ${foreignKeyViolations.length} foreign-key violations`,
-  );
-}
-for (const table of additionalTables) {
-  if (!availableTables.has(table)) continue;
-  appendRows(
-    'budget_import_records',
-    ['import_id', 'table_name', 'record_key', 'row_json'],
-    input.prepare(`SELECT * FROM ${table}`).all(),
-    row => [importId, table, recordKey(row), JSON.stringify(row)],
+for (const row of recordRows) {
+  statements.push(
+    `INSERT INTO budget_import_records (import_id, table_name, record_key, row_json) VALUES (${[
+      importId,
+      row.table_name,
+      row.record_key,
+      row.row_json,
+    ]
+      .map(sqlLiteral)
+      .join(', ')});`,
   );
 }
 
@@ -340,8 +439,8 @@ statements.push(
   `DELETE FROM budget_import_payees WHERE import_id = ${importIdLiteral};`,
   `DELETE FROM budget_import_transactions WHERE import_id = ${importIdLiteral};`,
   `DELETE FROM budget_import_records WHERE import_id = ${importIdLiteral};`,
-  `UPDATE import_runs SET source_fingerprint = ${sqlLiteral(sourceFingerprint)},
-   status = 'verified', completed_at = CURRENT_TIMESTAMP WHERE id = ${importIdLiteral};`,
+  `UPDATE import_runs SET source_fingerprint = ${sqlLiteral(sourceFingerprint)}
+   WHERE id = ${importIdLiteral};`,
   'COMMIT;',
 );
 
@@ -375,14 +474,4 @@ function sqlLiteral(value) {
     return `X'${Buffer.from(value).toString('hex')}'`;
   }
   return `'${String(value).replaceAll("'", "''")}'`;
-}
-
-function recordKey(row) {
-  if (typeof row.id === 'string' && row.id.length > 0) return row.id;
-  if (typeof row.schedule_id === 'string' && row.schedule_id.length > 0) {
-    return row.schedule_id;
-  }
-  return createHash('sha256')
-    .update(JSON.stringify(row, Object.keys(row).sort()))
-    .digest('hex');
 }
