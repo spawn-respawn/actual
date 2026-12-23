@@ -401,6 +401,17 @@ tbody tr:hover {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
   }
+  .workspace.budget-shell {
+    display: flex;
+    flex-direction: column;
+  }
+  .workspace.budget-shell > .sidebar {
+    order: 2;
+  }
+  .workspace.budget-shell > main {
+    order: 1;
+    flex: 1;
+  }
   .sidebar {
     padding: 10px;
     gap: 8px;

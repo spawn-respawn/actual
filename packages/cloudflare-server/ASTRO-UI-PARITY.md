@@ -35,20 +35,17 @@ without carryover, split activity, and an off-budget transfer.
 Compared January 2017 in the React demo and an isolated Astro/D1 copy of the
 same demo data, both in tracking mode. Inspected desktop (1280 × 800) and
 mobile (390 × 844) in light, dark, and midnight. Theme palettes, account
-balances, and sampled expense rows agreed, but the layouts are not at parity:
+balances, and sampled expense rows agreed. The mobile layout now puts the
+budget before the account sidebar and keeps Budgeted, Spent, and Balance
+visible without horizontal scrolling; the spending column uses React's
+**Spent** label in both budget modes.
 
-- Desktop: React shows Income, Expenses, and Projected savings in a summary
-  card above the grid. Astro places summary figures in the table header and
-  uses a different month picker and column layout. React labels the spending
-  column **Spent**; Astro labels it **Activity**.
-- Mobile: React uses a compact month header, an overspending banner, and
-  bottom navigation. Astro puts the account list and theme controls before
-  the budget and uses a horizontally scrolling table, hiding columns until
-  the user scrolls.
+The desktop month picker now follows React's layout: Today, previous/next,
+and the centered month range sit above the month columns, while the summary
+card and table align to the same 200px category column and 692px single-month
+width. The next budget parity task is running funding goals and cleanup rules.
 
-The next visual parity task is the mobile tracking budget: put the budget
-first and keep Budgeted, Spent, and Balance visible at narrow widths. The
-comparison did not change screenshot baselines or the default D1 database.
+The comparison did not change screenshot baselines or the default D1 database.
 
 Allocation edits update the current month and the following month’s carried
 balance. Envelope category-to-category moves update both allocations in one

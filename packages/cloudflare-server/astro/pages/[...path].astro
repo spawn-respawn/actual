@@ -418,7 +418,7 @@ const budgets = isBudget && !managingCategories && !showingActivity && signedIn 
   : [];
 const title = isBudget ? 'Budget' : ledger?.account?.name ?? 'All accounts';
 const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = (cents: number) => number.format(cents / 100);
+const money = (cents: number) => number.format((cents === 0 ? 0 : cents) / 100);
 const total = (accounts: { balance: number }[]) => accounts.reduce((sum, account) => sum + account.balance, 0);
 const groups = ledger ? [
   { label: 'On budget', accounts: ledger.accounts.filter(a => !a.closed && !a.offbudget) },
@@ -428,7 +428,7 @@ const groups = ledger ? [
 ---
 <Layout title={ledger ? title : 'Sign in'} theme={theme}>
   {ledger ? (
-    <div class="workspace">
+    <div class:list={['workspace', { 'budget-shell': isBudget }]}>
       <aside class="sidebar">
         <a class="budget-name" href="/">My Finances</a>
         <nav aria-label="Budget">
@@ -462,7 +462,7 @@ const groups = ledger ? [
           <form method="post"><button name="action" value="sign-out">Sign out</button></form>
         </div>
       </aside>
-      {managingCategories ? <CategoryManager groups={categoryGroups} returnHref={budgetHref} error={categoryError} /> : showingActivity ? <BudgetActivity activity={activity} month={activity ? activityMonth : month} returnHref={budgetHref} money={money} /> : isBudget ? <BudgetGrid budgets={budgets} month={month} monthCount={monthCount} money={money} manageHref={manageHref}
+      {managingCategories ? <CategoryManager groups={categoryGroups} returnHref={budgetHref} error={categoryError} /> : showingActivity ? <BudgetActivity activity={activity} month={activity ? activityMonth : month} returnHref={budgetHref} money={money} /> : isBudget ? <BudgetGrid budgets={budgets} month={month} monthCount={monthCount} currentMonth={currentMonth} money={money} manageHref={manageHref}
         editing={allocationCategory} editingMonth={editableMonth} draft={allocationDraft} error={allocationError} moveDraft={moveDraft} moveError={moveError} /> : (
       <main id="main" class="ledger">
         <header class="ledger-header">

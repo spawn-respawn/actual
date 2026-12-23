@@ -5,6 +5,7 @@ interface Props {
   budgets: Awaited<ReturnType<typeof readBudgetMonths>>;
   month: string;
   monthCount: number;
+  currentMonth: string;
   money: (cents: number) => string;
   manageHref: string;
   editing: string | null;
@@ -14,7 +15,7 @@ interface Props {
   moveDraft?: { month: string; from: string; to: string; amount: string; action: string };
   moveError: string;
 }
-const { budgets, month, monthCount, money, manageHref, editing, editingMonth, draft, error, moveDraft, moveError } = Astro.props;
+const { budgets, month, monthCount, currentMonth, money, manageHref, editing, editingMonth, draft, error, moveDraft, moveError } = Astro.props;
 const date = new Date(month + '-01T00:00:00Z');
 const format = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' });
 const monthAt = (offset: number) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1));
@@ -29,61 +30,164 @@ const editHref = (category: string, key: string) => {
   const params = new URLSearchParams({ months: String(monthCount), allocation: category, allocationMonth: key });
   return `/budget/${month}?${params}`;
 };
-const visibleMonths = Array.from({ length: 7 }, (_, i) => monthAt(i - 3))
-  .filter(value => value.getUTCFullYear() >= 1900 && value.getUTCFullYear() <= 9999);
+const rangeOffset = Math.floor(12 / 2 - monthCount / 2);
+const rangeStart = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - rangeOffset, 1));
+let previousYear: number | null = null;
+const monthEnd = monthKey(monthAt(monthCount - 1));
+const monthRange = Array.from({ length: monthCount + rangeOffset * 2 }, (_, index) => {
+  const value = new Date(Date.UTC(rangeStart.getUTCFullYear(), rangeStart.getUTCMonth() + index, 1));
+  const key = monthKey(value);
+  const year = value.getUTCFullYear();
+  const showYear = year !== previousYear;
+  previousYear = year;
+  const offset = index - rangeOffset;
+  return {
+    key,
+    year,
+    label: format.format(value).slice(0, 3),
+    ariaLabel: `${format.format(value)} ${year}`,
+    showYear,
+    current: key === currentMonth,
+    selected: key >= month && key <= monthEnd,
+    selectedStart: key === month,
+    selectedEnd: key === monthEnd,
+    mobileHidden: offset < -3 || offset > 3,
+    yearValid: year >= 1900 && year <= 9999,
+  };
+}).filter(month => month.yearValid);
+const progressRadius = 4;
+const progressCircumference = 2 * Math.PI * progressRadius;
+function fraction(num: number, denom: number) {
+  if (denom === 0) return num > 0 ? 1 : 0;
+  return num / denom;
+}
+function progressDash(progress: number) {
+  const value = Number.isFinite(progress) ? Math.max(0, progress) : 1;
+  return `${(value * progressCircumference).toFixed(4)} ${progressCircumference.toFixed(4)}`;
+}
+function incomeProgress(income: number, budgeted: number) {
+  let current = income;
+  let over = false;
+  if (current < 0) {
+    over = true;
+    current = -current;
+  }
+  return { dash: progressDash(fraction(current, budgeted)), over };
+}
+function expenseProgress(spent: number, budgeted: number) {
+  const current = Math.max(-spent, 0);
+  let over = false;
+  let progress;
+  if (current > budgeted) {
+    over = true;
+    progress = budgeted === 0 ? 1 : (current - budgeted) / budgeted;
+  } else {
+    progress = fraction(current, budgeted);
+  }
+  return { dash: progressDash(progress), over };
+}
 const columns = budgets.map(budget => {
   const date = new Date(budget.month + '-01T00:00:00Z');
   const previous = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
   const summary = budget.summary;
+  const envelopeSummary = 'toBudget' in summary ? summary : null;
+  const envelope = envelopeSummary && envelopeSummary.toBudget !== undefined ? {
+    rows: [
+      { label: 'Available funds', value: envelopeSummary.available ?? 0 },
+      { label: `Overspent in ${format.format(previous)}`, value: envelopeSummary.lastMonthOverspent ?? 0 },
+      { label: 'Budgeted', value: -budget.totals.budgeted },
+      { label: 'For next month', value: -(envelopeSummary.held ?? 0) },
+    ],
+    toBudget: envelopeSummary.toBudget,
+  } : null;
+  const trackingSummary = 'toBudget' in summary ? null : summary;
+  const projected = budget.month >= currentMonth;
+  const saved = trackingSummary
+    ? projected ? trackingSummary.budgetedSavings : trackingSummary.actualSavings
+    : 0;
+  const savedNegative = saved < 0;
   return {
     ...budget,
     title: `${format.format(date)} ${date.getUTCFullYear()}`,
-    summaryRows: summary.toBudget !== undefined ? [
-      { label: 'Available funds', value: summary.available },
-      { label: `Overspent in ${format.format(previous)}`, value: summary.lastMonthOverspent },
-      { label: 'Budgeted', value: -budget.totals.budgeted },
-      { label: 'For next month', value: -summary.held },
-    ] : [
-      { label: 'Income', value: summary.income },
-      { label: 'Budgeted income', value: summary.budgetedIncome },
-      { label: 'Budgeted savings', value: summary.budgetedSavings },
-      { label: 'Actual savings', value: summary.actualSavings },
-    ],
+    monthLabel: format.format(date),
+    envelope,
+    tracking: trackingSummary ? {
+      income: trackingSummary.income,
+      budgetedIncome: trackingSummary.budgetedIncome,
+      spent: budget.totals.activity,
+      budgeted: budget.totals.budgeted,
+      saved,
+      savedLabel: projected ? 'Projected savings:' : savedNegative ? 'Overspent:' : 'Saved:',
+      savedTone: projected ? 'underfunded' : savedNegative ? 'negative' : 'funded',
+      progress: {
+        income: incomeProgress(trackingSummary.income, trackingSummary.budgetedIncome),
+        expenses: expenseProgress(budget.totals.activity, budget.totals.budgeted),
+      },
+    } : null,
   };
 });
 const groups = budgets[0]?.groups ?? [];
-const activityLabel = budgets[0]?.mode === 'tracking' ? 'Activity' : 'Spent';
+const activityLabel = 'Spent';
 const moveGroups = groups.filter(group => !group.income && !group.hidden && group.categories.some(category => !category.income && !category.hidden));
 const canMove = budgets[0]?.mode === 'envelope' && moveGroups.length > 0;
 const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? moveDraft?.month : month;
 ---
-<main id="main" class="budget-workspace">
+<main id="main" class="budget-workspace" style={`--budget-width: ${200 + columns.length * 492}px`}>
   <h1 class="sr-only">Budget</h1>
-  <nav class="budget-months" aria-label="Budget months">
-    <div class="month-count" role="group" aria-label="Months shown">
-      {[1, 2, 3].map(count => (
-        <a href={monthHref(month, count)} aria-current={monthCount === count ? 'true' : undefined}
-          aria-label={`Show ${count} ${count === 1 ? 'month' : 'months'}`}>
-          <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor">
-            <rect x="2" y="3.5" width="12" height="10.5" rx="1" /><path d="M5 1.5v4m6-4v4M2 7h12" />
-          </svg>
-          {count}
-        </a>
-      ))}
+  <nav class:list={['budget-months', { 'multi-month': columns.length > 1 }]} aria-label="Budget months">
+    <div class="budget-header-tools">
+      <div class="month-count" role="group" aria-label="Months shown">
+        {[1, 2, 3].map(count => (
+          <a href={monthHref(month, count)} aria-current={monthCount === count ? 'true' : undefined}
+            aria-label={`Show ${count} ${count === 1 ? 'month' : 'months'}`}>
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor">
+              <rect x="2" y="3.5" width="12" height="10.5" rx="1" /><path d="M5 1.5v4m6-4v4M2 7h12" />
+            </svg>
+            {count}
+          </a>
+        ))}
+      </div>
+      <a class="budget-manage" href={manageHref}>Manage categories</a>
+      <form method="get" action="/budget" class="budget-jump">
+        <input type="hidden" name="months" value={monthCount} />
+        <label class="sr-only" for="budget-month">Jump to month</label>
+        <input type="month" id="budget-month" name="month" value={month} min="1900-01" max="9999-12" required />
+        <button type="submit">Go</button>
+      </form>
     </div>
-    {visibleMonths.map(value => (
-      <a href={monthHref(monthKey(value))} aria-current={monthKey(value) === month ? 'page' : undefined}
-        aria-label={`${format.format(value)} ${value.getUTCFullYear()}`}>
-        <small>{value.getUTCFullYear()}</small>{format.format(value).slice(0, 3)}
+    <div class="month-picker">
+      <a class="month-picker-button" href={monthHref(currentMonth)} aria-label="Today" title="Today">
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor">
+          <rect x="2" y="3.5" width="12" height="10.5" rx="1" /><path d="M5 1.5v4m6-4v4M2 7h12" />
+        </svg>
       </a>
-    ))}
-    <form method="get" action="/budget" class="budget-jump">
-      <input type="hidden" name="months" value={monthCount} />
-      <label class="sr-only" for="budget-month">Jump to month</label>
-      <input type="month" id="budget-month" name="month" value={month} min="1900-01" max="9999-12" required />
-      <button type="submit">Go</button>
-    </form>
-    <a href={manageHref}>Manage categories</a>
+      <a class="month-picker-button" href={monthHref(monthKey(monthAt(-1)))} aria-label="Previous month" title="Previous month">
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 3.5 5.5 8 10 12.5" />
+        </svg>
+      </a>
+      <div class="month-range">
+        {monthRange.map(item => (
+          <a class:list={['budget-month', {
+            current: item.current,
+            selected: item.selected,
+            'selected-start': item.selectedStart,
+            'selected-end': item.selectedEnd,
+            'mobile-hidden': item.mobileHidden,
+          }]} href={monthHref(item.key)} aria-current={item.selectedStart ? 'page' : undefined}
+            aria-label={item.ariaLabel}>
+            {item.showYear && <small>{item.year}</small>}
+            {item.label}
+          </a>
+        ))}
+      </div>
+      <a class="month-picker-button" href={monthHref(monthKey(monthAt(1)))} aria-label="Next month" title="Next month">
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 3.5 10.5 8 6 12.5" />
+        </svg>
+      </a>
+      <span class="month-picker-spacer" aria-hidden="true"></span>
+    </div>
   </nav>
   {error && <p role="alert" id="allocation-error">{error}</p>}
   {moveError && <p role="alert" id="move-error">{moveError}</p>}
@@ -128,117 +232,217 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
       <small id="move-amount-help">For cover actions, leave the amount blank to cover as much as possible. Choose To Budget as the destination to cover an overbudgeted month.</small>
     </details>
   )}
-  <div class="table-scroll budget-sheet" role="region" aria-label="Budget categories" tabindex="0">
-    <table class="budget-grid" class:list={[{ 'multi-month': columns.length > 1 }]}>
-      <caption class="sr-only">Budget categories</caption>
-      <thead>
-        <tr>
-          <th rowspan="2" scope="col">Category</th>
-          {columns.map(column => (
-            <th colspan="3" scope="colgroup" class="summary-cell">
-              <section class="budget-summary" aria-label={`Month summary: ${column.title}`}>
-                <h2>{column.title}</h2>
-                <dl>{column.summaryRows.map(row => (
-                  <div><dt>{row.label}</dt><dd class="amount">{money(row.value || 0)}</dd></div>
-                ))}</dl>
-                {column.summary.toBudget !== undefined && (
-                  <p>{column.summary.toBudget < 0 ? 'Overbudgeted' : 'To Budget'}:
-                    <strong class:list={['amount', { negative: column.summary.toBudget < 0 }]}>{money(column.summary.toBudget)}</strong>
+  <div class="table-scroll" role="region" aria-label="Budget categories" tabindex="0">
+    <div class:list={['budget-sheet', { 'multi-month': columns.length > 1 }]}>
+      <div class="budget-summaries" style={`grid-template-columns: 200px repeat(${columns.length}, minmax(0, 1fr))`}>
+        <div class="budget-summary-spacer" aria-hidden="true"></div>
+        {columns.map(column => (
+          <div class="budget-summary-cell">
+            <section class:list={['budget-summary', { 'current-month': column.month === currentMonth }]}
+              aria-label={`Month summary: ${column.title}`}>
+              <h2>{column.monthLabel}</h2>
+              {column.tracking ? (
+                <>
+                  <div class="tracking-totals">
+                    <div class="budget-total">
+                      <svg class="budget-progress" viewBox="0 0 20 20" aria-hidden="true">
+                        <circle cx="10" cy="10" r="10" class:list={['progress-track', { over: column.tracking.progress.income.over }]} />
+                        <circle cx="10" cy="10" r="4" fill="none" stroke-width="8"
+                          class:list={['progress-value', { over: column.tracking.progress.income.over }]}
+                          stroke-dasharray={column.tracking.progress.income.dash}
+                          transform="rotate(-90) translate(-20)" />
+                      </svg>
+                      <div class="budget-total-text">
+                        <span class="budget-total-label">Income</span>
+                        <span class="amount">{money(column.tracking.income)} <em>of {money(column.tracking.budgetedIncome)}</em></span>
+                      </div>
+                    </div>
+                    <div class="budget-total">
+                      <svg class="budget-progress" viewBox="0 0 20 20" aria-hidden="true">
+                        <circle cx="10" cy="10" r="10" class:list={['progress-track', { over: column.tracking.progress.expenses.over }]} />
+                        <circle cx="10" cy="10" r="4" fill="none" stroke-width="8"
+                          class:list={['progress-value', { over: column.tracking.progress.expenses.over }]}
+                          stroke-dasharray={column.tracking.progress.expenses.dash}
+                          transform="rotate(-90) translate(-20)" />
+                      </svg>
+                      <div class="budget-total-text">
+                        <span class="budget-total-label">Expenses</span>
+                        <span class="amount">{money(column.tracking.spent)} <em>of {money(column.tracking.budgeted)}</em></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="budget-saved">
+                    <span class="budget-saved-label">{column.tracking.savedLabel}</span>
+                    <strong class:list={['amount', 'budget-saved-amount', `saved-${column.tracking.savedTone}`]}>
+                      {money(column.tracking.saved)}
+                    </strong>
+                  </div>
+                </>
+              ) : column.envelope ? (
+                <>
+                  <dl>
+                    {column.envelope.rows.map(row => (
+                      <div><dt>{row.label}</dt><dd class="amount">{money(row.value)}</dd></div>
+                    ))}
+                  </dl>
+                  <p class="to-budget">
+                    {column.envelope.toBudget < 0 ? 'Overbudgeted' : 'To Budget'}:
+                    <strong class:list={['amount', { negative: column.envelope.toBudget < 0 }]}>{money(column.envelope.toBudget)}</strong>
                   </p>
-                )}
-                {column.note && (
-                  <details class="month-notes">
-                    <summary>Month notes</summary>
-                    <div>{column.note}</div>
-                  </details>
-                )}
-              </section>
-            </th>
+                </>
+              ) : null}
+              {column.note && (
+                <details class="month-notes">
+                  <summary>Month notes</summary>
+                  <div>{column.note}</div>
+                </details>
+              )}
+            </section>
+          </div>
+        ))}
+      </div>
+      <table class="budget-grid" class:list={[{ 'multi-month': columns.length > 1 }]}>
+        <caption class="sr-only">Budget categories</caption>
+        <colgroup>
+          <col class="category-column" />
+          {columns.map(() => (
+            <Fragment>
+              <col class="amount-column" />
+              <col class="amount-column" />
+              <col class="amount-column" />
+            </Fragment>
           ))}
-        </tr>
-        <tr>{columns.map(column => (
-          <Fragment>
-            <th scope="col" class="amount month-start">Budgeted<strong>{money(column.totals.budgeted)}</strong></th>
-            <th scope="col" class="amount">{activityLabel}<strong>{money(column.totals.activity)}</strong></th>
-            <th scope="col" class="amount">Balance<strong>{money(column.totals.balance)}</strong></th>
-          </Fragment>
-        ))}</tr>
-      </thead>
-      {groups.map((group, groupIndex) => !group.hidden && (
-        <tbody>
-          <tr class="budget-group">
-            <th scope="row">{group.name}</th>
-            {columns.map(column => {
-              const totals = column.groups[groupIndex].totals;
-              const show = !group.income || column.mode === 'tracking';
-              return <Fragment>
-                <td class="amount month-start">{show && money(totals.budgeted)}</td>
-                <td class="amount">{money(totals.activity)}</td>
-                <td class="amount">{show && money(totals.balance)}</td>
-              </Fragment>;
-            })}
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Category</th>
+            {columns.map(column => (
+              <Fragment>
+                <th scope="col" class="amount month-start">Budgeted<strong>{money(column.totals.budgeted)}</strong></th>
+                <th scope="col" class="amount">{activityLabel}<strong>{money(column.totals.activity)}</strong></th>
+                <th scope="col" class="amount">Balance<strong>{money(column.totals.balance)}</strong></th>
+              </Fragment>
+            ))}
           </tr>
-          {group.categories.map((category, categoryIndex) => !category.hidden && (
-            <tr>
-              <th scope="row">{category.name}</th>
+        </thead>
+        {groups.map((group, groupIndex) => !group.hidden && (
+          <tbody>
+            <tr class="budget-group">
+              <th scope="row">{group.name}</th>
               {columns.map(column => {
-                const row = column.groups[groupIndex].categories[categoryIndex];
+                const totals = column.groups[groupIndex].totals;
                 const show = !group.income || column.mode === 'tracking';
                 return <Fragment>
-                  <td class="amount month-start">
-                    {show && (column.mode === 'tracking' || !row.income) && (
-                      editing === row.id && editingMonth === column.month ? (
-                        <form method="post" class="allocation-editor">
-                          <input type="hidden" name="action" value="set-allocation" />
-                          <input type="hidden" name="mode" value={column.mode} />
-                          <input type="text" name="amount" inputmode="decimal" required maxlength="32"
-                            class="amount" aria-label={`Budgeted amount for ${row.name}`}
-                            aria-describedby={error ? 'allocation-error' : undefined}
-                            value={draft ?? (row.budgeted / 100).toFixed(2)} />
-                          <button type="submit">Save</button><a href={currentHref}>Cancel</a>
-                        </form>
-                      ) : (
-                        <a class="allocation-link" href={editHref(row.id, column.month)}
-                          aria-label={`Edit budgeted amount for ${row.name} in ${column.title}: ${money(row.budgeted)}`}>{money(row.budgeted)}</a>
-                      )
-                    )}
-                  </td>
-                  <td class="amount"><a class="allocation-link" href={activityHref(row.id, column.month)}
-                    aria-label={`Show activity for ${row.name} in ${column.title}: ${money(row.activity)}`}>{money(row.activity)}</a></td>
-                  <td class:list={['amount', { negative: row.balance < 0 }]}>{show && money(row.balance)}</td>
+                  <td class="amount month-start">{show && money(totals.budgeted)}</td>
+                  <td class="amount">{money(totals.activity)}</td>
+                  <td class="amount">{show && money(totals.balance)}</td>
                 </Fragment>;
               })}
             </tr>
-          ))}
-        </tbody>
-      ))}
-    </table>
+            {group.categories.map((category, categoryIndex) => !category.hidden && (
+              <tr>
+                <th scope="row">{category.name}</th>
+                {columns.map(column => {
+                  const row = column.groups[groupIndex].categories[categoryIndex];
+                  const show = !group.income || column.mode === 'tracking';
+                  return <Fragment>
+                    <td class="amount month-start">
+                      {show && (column.mode === 'tracking' || !row.income) && (
+                        editing === row.id && editingMonth === column.month ? (
+                          <form method="post" class="allocation-editor">
+                            <input type="hidden" name="action" value="set-allocation" />
+                            <input type="hidden" name="mode" value={column.mode} />
+                            <input type="text" name="amount" inputmode="decimal" required maxlength="32"
+                              class="amount" aria-label={`Budgeted amount for ${row.name}`}
+                              aria-describedby={error ? 'allocation-error' : undefined}
+                              value={draft ?? (row.budgeted / 100).toFixed(2)} />
+                            <button type="submit">Save</button><a href={currentHref}>Cancel</a>
+                          </form>
+                        ) : (
+                          <a class="allocation-link" href={editHref(row.id, column.month)}
+                            aria-label={`Edit budgeted amount for ${row.name} in ${column.title}: ${money(row.budgeted)}`}>{money(row.budgeted)}</a>
+                        )
+                      )}
+                    </td>
+                    <td class="amount"><a class="allocation-link" href={activityHref(row.id, column.month)}
+                      aria-label={`Show activity for ${row.name} in ${column.title}: ${money(row.activity)}`}>{money(row.activity)}</a></td>
+                    <td class:list={['amount', { negative: row.balance < 0 }]}>{show && money(row.balance)}</td>
+                  </Fragment>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
   </div>
 </main>
 <style>
   .budget-workspace { min-width: 0; padding: 18px 12px; background: var(--color-pageBackground); }
-  .budget-sheet { max-width: max-content; margin-inline: auto; }
-  .budget-months, .budget-jump, .month-count { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
-  .budget-months { padding-bottom: 8px; }
-  .budget-months a { display: grid; text-align: center; color: var(--color-pageText); text-decoration: none; border-radius: 4px; padding: 3px 6px; }
-  .month-count a { display: flex; align-items: center; gap: 3px; }
-  .budget-months a:hover { background: var(--color-tableRowBackgroundHover); }
-  .budget-months a[aria-current] { background: var(--color-buttonPrimaryBackground); color: var(--color-buttonPrimaryText); }
-  .month-notes { padding: 5px 8px; border-top: 1px solid var(--color-tableBorder); text-align: start; }
-  .month-notes summary { cursor: pointer; }
-  .month-notes div { margin-block-start: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .summary-cell { background: var(--color-pageBackground); vertical-align: top; padding: 0 4px 5px; }
-  .budget-summary { border: 1px solid var(--color-tableBorder); border-radius: 6px; background: var(--color-tableBackground); color: var(--color-tableText); font-weight: 400; }
-  .budget-summary h2, .budget-summary p { text-align: center; padding: 8px; }
-  .budget-summary h2 { font-size: 1.25rem; }
-  .budget-summary dl { margin: 0; padding: 6px; background: var(--color-tableRowHeaderBackground); }
-  .budget-summary dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .table-scroll { overflow-x: auto; }
+  .budget-sheet { margin-inline: auto; }
+  .budget-sheet:not(.multi-month) { width: min(692px, 100%); }
+  .budget-sheet.multi-month { width: var(--budget-width); }
+  .budget-summaries { display: grid; }
+  .budget-summary-cell { min-width: 0; padding: 5px 4px; }
+  .budget-summary { border: 1px solid var(--color-tableBorder); border-radius: 6px; background: var(--color-budgetOtherMonth); color: var(--color-tableText); font-weight: 400; overflow: hidden; }
+  .budget-summary.current-month { background: var(--color-budgetCurrentMonth); }
+  .budget-summary h2 { margin: 0; text-align: center; padding: 16px 13px 0; font-size: 1.125rem; font-weight: 500; line-height: 1.4; }
+  .budget-summary p { text-align: center; padding: 8px; }
+  .budget-summary dl { margin: 17px 0 0; padding: 5px 15px; background: var(--color-budgetHeaderCurrentMonth); border-block: 1px solid var(--color-tableBorder); }
+  .budget-summary dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: .8125rem; line-height: 1.5; }
   .budget-summary dt { grid-column: 2; grid-row: 1; }
   .budget-summary dd { grid-column: 1; grid-row: 1; margin: 0; text-align: right; font-weight: 600; }
-  .budget-summary strong { display: block; font-size: 1.875rem; font-weight: 500; color: var(--color-numberPositive); }
-  .budget-summary strong.negative, .budget-grid td.negative { color: var(--color-numberNegative); }
-  .budget-grid { background: var(--color-tableBackground); }
-  .budget-grid:not(.multi-month) { width: min(692px, 100%); }
+  .budget-summary .to-budget { margin: 17px 0; padding: 0 8px; }
+  .budget-summary .to-budget strong { display: block; font-size: 1.875rem; font-weight: 500; color: var(--color-numberPositive); }
+  .budget-summary .to-budget strong.negative, .budget-grid td.negative { color: var(--color-numberNegative); }
+  .tracking-totals { display: grid; gap: 10px; width: fit-content; margin: 13px auto 0; padding: 10px 15px; border-radius: 4px; background: var(--color-budgetHeaderCurrentMonth); }
+  .budget-total { display: flex; align-items: center; font-size: .875rem; line-height: 1.5; }
+  .budget-progress { width: 20px; height: 20px; flex-shrink: 0; }
+  .progress-track { fill: var(--color-budgetCurrentMonth); }
+  .progress-track.over { fill: var(--color-errorBackground); }
+  .progress-value { stroke: var(--color-numberPositive); }
+  .progress-value.over { stroke: var(--color-numberNegative); }
+  .budget-total-text { margin-left: 10px; font-variant-numeric: tabular-nums; font-feature-settings: 'tnum', 'ss01', 'ss04'; }
+  .budget-total-label { display: block; color: var(--color-pageTextLight); }
+  .budget-total-text em { font-style: italic; color: var(--color-pageTextLight); }
+  .budget-saved { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 13px 0 20px; font-size: .875rem; }
+  .budget-saved-label { color: var(--color-pageTextLight); }
+  .budget-saved-amount { font-size: 1.5625rem; font-weight: 400; line-height: 1.2; }
+  .saved-underfunded { color: var(--color-templateNumberUnderFunded); }
+  .saved-negative { color: var(--color-budgetNumberNegative); }
+  .saved-funded { color: var(--color-templateNumberFunded); }
+  .month-notes { padding: 8px 13px; border-top: 1px solid var(--color-tableBorder); text-align: start; }
+  .month-notes summary { cursor: pointer; }
+  .month-notes div { margin-block-start: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .budget-months { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: 4px; width: min(692px, 100%); margin-inline: auto; padding-bottom: 8px; }
+  .budget-months.multi-month { width: var(--budget-width); }
+  .budget-header-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: .75rem; min-width: 0; }
+  .budget-header-tools a { color: var(--color-pageText); text-decoration: none; border-radius: 4px; padding: 2px 4px; }
+  .budget-header-tools a:hover { background: var(--color-tableRowBackgroundHover); }
+  .month-count { display: flex; align-items: center; gap: 1px; }
+  .month-count a { display: flex; align-items: center; gap: 1px; padding: 1px 2px; }
+  .month-count svg { width: 12px; height: 12px; }
+  .month-count a[aria-current] { background: var(--color-buttonPrimaryBackground); color: var(--color-buttonPrimaryText); }
+  .budget-jump { display: flex; align-items: center; gap: 3px; margin: 0; }
+  .budget-jump input { width: 128px; padding: 2px 4px; font-size: .75rem; }
+  .budget-jump button { padding: 2px 6px; font-size: .75rem; }
+  .budget-manage { white-space: nowrap; padding-inline: 2px; }
+  .month-picker { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding-top: 16px; }
+  .month-picker-button { display: grid; place-items: center; width: 22px; height: 24px; color: var(--color-pageText); text-decoration: none; border-radius: 4px; flex-shrink: 0; }
+  .month-picker-button:hover { background: var(--color-tableRowBackgroundHover); }
+  .month-range { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; }
+  .budget-month { position: relative; display: grid; place-items: center; flex: 1 1 35px; max-width: 35px; min-width: 0; padding: 3px 2px; color: var(--color-pageText); text-decoration: none; border-radius: 2px; font-size: .8125rem; line-height: 1.2; }
+  .budget-month small { position: absolute; top: -16px; left: 0; font-size: 10px; font-weight: 700; color: var(--color-pageTextSubdued); white-space: nowrap; }
+  .budget-month.current { font-weight: 700; }
+  .budget-month:hover { background: var(--color-tableRowBackgroundHover); }
+  .budget-month.selected { background: var(--color-buttonPrimaryBackground); color: var(--color-buttonPrimaryText); border-radius: 0; }
+  .budget-month.selected-start { border-top-left-radius: 2px; border-bottom-left-radius: 2px; }
+  .budget-month.selected-end { border-top-right-radius: 2px; border-bottom-right-radius: 2px; }
+  .month-picker-spacer { width: 34px; flex-shrink: 0; }
+  .budget-grid { width: 100%; table-layout: fixed; background: var(--color-tableBackground); }
+  .budget-grid .category-column { width: 200px; }
+  .budget-grid .amount-column { width: 164px; }
   .budget-grid thead strong { display: block; }
   .budget-grid th { font-size: .8125rem; }
   .budget-grid td.amount { min-width: 6.5rem; }
@@ -255,4 +459,33 @@ const moveMonth = budgets.some(budget => budget.month === moveDraft?.month) ? mo
   .allocation-link { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
   .allocation-editor { display: flex; justify-content: end; align-items: center; gap: 5px; }
   .allocation-editor input { width: 9ch; text-align: right; }
+  @media (max-width: 760px) {
+    .budget-workspace { padding: 10px 8px 16px; }
+    .budget-months, .budget-months.multi-month { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 6px; }
+    .budget-header-tools { justify-content: center; }
+    .budget-month { flex-basis: 24px; max-width: 24px; font-size: .75rem; }
+    .budget-month.mobile-hidden { display: none; }
+    .month-picker-spacer { display: none; }
+    .budget-sheet:not(.multi-month) { width: 100%; }
+    .budget-sheet:not(.multi-month) .budget-summaries { display: block; }
+    .budget-sheet:not(.multi-month) .budget-summary-spacer { display: none; }
+    .budget-sheet:not(.multi-month) .budget-summary-cell { padding: 0 0 8px; }
+    .budget-summary h2 { padding-top: 12px; }
+    .budget-grid:not(.multi-month) { width: 100%; table-layout: fixed; }
+    .budget-grid:not(.multi-month) .category-column { width: 31%; }
+    .budget-grid:not(.multi-month) .amount-column { width: 23%; }
+    .budget-grid:not(.multi-month) th,
+    .budget-grid:not(.multi-month) td { padding: 5px 3px; font-size: 0.75rem; }
+    .budget-grid:not(.multi-month) th:first-child { min-width: 0; }
+    .budget-grid:not(.multi-month) td.amount { min-width: 0; padding-inline: 3px; }
+    .budget-grid:not(.multi-month) th:first-child,
+    .budget-grid:not(.multi-month) td:first-child { padding-left: 8px; }
+    .budget-grid:not(.multi-month) th:last-child,
+    .budget-grid:not(.multi-month) td:last-child { padding-right: 8px; }
+    .budget-grid:not(.multi-month) td.amount { white-space: nowrap; }
+    .budget-grid:not(.multi-month) thead strong { font-size: 0.8125rem; }
+    .budget-summary dl div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+    .budget-summary dt, .budget-summary dd { overflow-wrap: anywhere; }
+    .budget-summary .to-budget strong { font-size: 1.375rem; }
+  }
 </style>

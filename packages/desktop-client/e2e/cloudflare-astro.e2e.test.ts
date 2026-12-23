@@ -86,6 +86,139 @@ test('persists an account and its opening balance across fresh browsers', async 
   }
 });
 
+test('keeps the mobile tracking budget first with all amount columns visible', async ({
+  page,
+}) => {
+  test.skip(
+    !astroUrl,
+    'Set ACTUAL_ASTRO_TEST_URL to an isolated local D1 ledger',
+  );
+  if (!astroUrl) return;
+
+  const token = 'development-token';
+  const preferencesUrl = new URL('/api/budget/preferences', astroUrl).href;
+  const headers = { Authorization: `Bearer ${token}` };
+  const original = (await (
+    await page.request.get(preferencesUrl, { headers })
+  ).json()) as { budgetType?: string };
+  try {
+    expect(
+      (
+        await page.request.put(preferencesUrl, {
+          headers,
+          data: { id: 'budgetType', value: 'tracking' },
+        })
+      ).status(),
+    ).toBe(204);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(new URL('/budget', astroUrl).href);
+    await page.getByLabel('Owner token').fill(token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    const budget = page.locator('main.budget-workspace');
+    const sidebar = page.locator('.sidebar');
+    const table = page.getByRole('table', { name: 'Budget categories' });
+    await expect(table).toBeVisible();
+    const budgetBox = await budget.boundingBox();
+    const sidebarBox = await sidebar.boundingBox();
+    expect(budgetBox).not.toBeNull();
+    expect(sidebarBox).not.toBeNull();
+    expect(budgetBox?.y ?? 0).toBeLessThan(sidebarBox?.y ?? 0);
+
+    const scroller = page.locator('.table-scroll');
+    const metrics = await scroller.evaluate(element => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    for (const label of ['Budgeted', 'Spent', 'Balance']) {
+      const heading = table
+        .locator('thead tr')
+        .first()
+        .getByRole('columnheader', { name: new RegExp(`^${label}`) });
+      await expect(heading).toBeInViewport();
+      const box = await heading.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    }
+  } finally {
+    await page.request.put(preferencesUrl, {
+      headers,
+      data: {
+        id: 'budgetType',
+        value: original.budgetType === 'tracking' ? 'tracking' : 'envelope',
+      },
+    });
+  }
+});
+
+test('places the desktop tracking budget summary above the grid', async ({
+  page,
+}) => {
+  test.skip(
+    !astroUrl,
+    'Set ACTUAL_ASTRO_TEST_URL to an isolated local D1 ledger',
+  );
+  if (!astroUrl) return;
+
+  const token = 'development-token';
+  const preferencesUrl = new URL('/api/budget/preferences', astroUrl).href;
+  const headers = { Authorization: `Bearer ${token}` };
+  const original = (await (
+    await page.request.get(preferencesUrl, { headers })
+  ).json()) as { budgetType?: string };
+  try {
+    expect(
+      (
+        await page.request.put(preferencesUrl, {
+          headers,
+          data: { id: 'budgetType', value: 'tracking' },
+        })
+      ).status(),
+    ).toBe(204);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(new URL('/budget', astroUrl).href);
+    await page.getByLabel('Owner token').fill(token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    const summary = page.locator('main.budget-workspace .budget-summary');
+    const table = page.getByRole('table', { name: 'Budget categories' });
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText('Income');
+    await expect(summary).toContainText('Expenses');
+    await expect(summary).toContainText('Projected savings:');
+    await expect(summary.locator('.budget-progress')).toHaveCount(2);
+    await expect(table.locator('.budget-summary')).toHaveCount(0);
+    const months = page.getByRole('navigation', { name: 'Budget months' });
+    await expect(months.getByRole('link', { name: 'Today' })).toBeVisible();
+    await expect(
+      months.getByRole('link', { name: 'Previous month' }),
+    ).toBeVisible();
+    await expect(
+      months.getByRole('link', { name: 'Next month' }),
+    ).toBeVisible();
+    await expect(months.locator('.budget-month.selected')).not.toHaveCount(0);
+
+    const summaryBox = await summary.boundingBox();
+    const tableBox = await table.boundingBox();
+    expect(summaryBox).not.toBeNull();
+    expect(tableBox).not.toBeNull();
+    expect(summaryBox?.y ?? 0).toBeLessThanOrEqual(tableBox?.y ?? 0);
+    expect(summaryBox?.x ?? 0).toBeGreaterThan(tableBox?.x ?? 0);
+    expect((summaryBox?.x ?? 0) + (summaryBox?.width ?? 0)).toBeLessThanOrEqual(
+      (tableBox?.x ?? 0) + (tableBox?.width ?? 0),
+    );
+  } finally {
+    await page.request.put(preferencesUrl, {
+      headers,
+      data: {
+        id: 'budgetType',
+        value: original.budgetType === 'tracking' ? 'tracking' : 'envelope',
+      },
+    });
+  }
+});
+
 test('navigates the register by keyboard and bulk clears only editable rows', async ({
   page,
 }) => {
