@@ -15,12 +15,6 @@
       {
         "command": "./.cursor/hooks/after-file-edit.sh"
       }
-    ],
-    "preToolUse": [
-      {
-        "command": "[ ! -f \".cursor/skills/impeccable/scripts/hook-before-edit.mjs\" ] || node \".cursor/skills/impeccable/scripts/hook-before-edit.mjs\"",
-        "timeout": 5
-      }
     ]
   }
 }
