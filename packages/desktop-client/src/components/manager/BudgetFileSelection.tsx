@@ -40,6 +40,7 @@ import type {
   SyncedLocalFile,
 } from '@actual-app/core/types/file';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import {
   closeAndDownloadBudget,
   closeAndLoadBudget,
@@ -537,6 +538,10 @@ export function BudgetFileSelection({
   }, [userData?.userId]);
 
   useEffect(() => {
+    if (isAstroBudget) void dispatch(loadAllFiles());
+  }, [dispatch]);
+
+  useEffect(() => {
     if (multiuserEnabled && !userData?.offline) {
       void fetchUsers();
     }
@@ -550,9 +555,10 @@ export function BudgetFileSelection({
   }
 
   // Filter out the open file
-  const files = id
-    ? allFiles.filter(file => !isNonRemoteFile(file) || file.id !== id)
-    : allFiles;
+  const files =
+    id && !isAstroBudget
+      ? allFiles.filter(file => !isNonRemoteFile(file) || file.id !== id)
+      : allFiles;
 
   const [creating, setCreating] = useState(false);
   const { isNarrowWidth } = useResponsive();
@@ -582,7 +588,9 @@ export function BudgetFileSelection({
   const onSelect = async (file: File): Promise<void> => {
     const isRemoteFile = file.state === 'remote';
 
-    if (!id) {
+    if (isAstroBudget) {
+      await dispatch(loadBudget({ id: 'astro-d1' }));
+    } else if (!id) {
       if (isRemoteFile) {
         await dispatch(downloadBudget({ cloudFileId: file.cloudFileId }));
       } else {
@@ -625,7 +633,7 @@ export function BudgetFileSelection({
       <BudgetFileList
         files={files}
         currentUserId={currentUserId}
-        quickSwitchMode={quickSwitchMode}
+        quickSwitchMode={quickSwitchMode || isAstroBudget}
         onSelect={onSelect}
         onDelete={(file: File) =>
           dispatch(
@@ -650,7 +658,7 @@ export function BudgetFileSelection({
           }
         }}
       />
-      {!quickSwitchMode && (
+      {!quickSwitchMode && !isAstroBudget && (
         <View
           style={{
             flexDirection: 'row',

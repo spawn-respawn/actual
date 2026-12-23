@@ -16,6 +16,7 @@ import type {
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { NotesButton } from '#components/NotesButton';
 import { InputCell } from '#components/table';
 import { useContextMenu } from '#hooks/useContextMenu';
@@ -99,7 +100,7 @@ export function SidebarGroup({
         text: t('Sort Z to A'),
         onClick: () => onSortCategories(group.id, 'desc'),
       },
-      isGoalTemplatesEnabled &&
+      (isAstroBudget || isGoalTemplatesEnabled) &&
         onApplyBudgetTemplatesInGroup && {
           name: 'apply-multiple-category-template',
           text: t('Overwrite with templates'),

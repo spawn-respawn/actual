@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Block } from '@actual-app/components/block';
@@ -8,6 +8,7 @@ import { theme } from '@actual-app/components/theme';
 import { send } from '@actual-app/core/platform/client/connection';
 import { format } from 'date-fns';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { useMetadataPref } from '#hooks/useMetadataPref';
 
 import { Setting } from './UI';
@@ -38,7 +39,7 @@ export function ExportBudget() {
       setWarnings(response.warnings ?? []);
       void window.Actual.saveFile(
         response.data,
-        `${format(new Date(), 'yyyy-MM-dd')}-${budgetName}.zip`,
+        `${format(new Date(), 'yyyy-MM-dd')}-${budgetName}.${isAstroBudget ? 'json' : 'zip'}`,
         t('Export budget'),
       );
     }
@@ -78,14 +79,24 @@ export function ExportBudget() {
         </>
       }
     >
-      <Text>
-        <Trans>
-          <strong>Export</strong> your data as a zip file containing{' '}
-          <code>db.sqlite</code> and <code>metadata.json</code> files. It can be
-          imported into another Actual instance by closing an open file (if
-          any), then clicking the "Import file" button, then choosing "Actual."
-        </Trans>
-      </Text>
+      {isAstroBudget ? (
+        <Text>
+          <Trans>
+            <strong>Export</strong> a JSON snapshot of the hosted D1 budget for
+            verification or backup.
+          </Trans>
+        </Text>
+      ) : (
+        <Text>
+          <Trans>
+            <strong>Export</strong> your data as a zip file containing{' '}
+            <code>db.sqlite</code> and <code>metadata.json</code> files. It can
+            be imported into another Actual instance by closing an open file (if
+            any), then clicking the "Import file" button, then choosing
+            "Actual."
+          </Trans>
+        </Text>
+      )}
       {encryptKeyId ? (
         <Text>
           <Trans>

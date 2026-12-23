@@ -11,12 +11,17 @@ export const ALL: APIRoute = async context => {
   let { request } = context;
   let browserRegister = false;
   const path = url.pathname.slice('/api'.length);
-  // Limit browser session access to the batch endpoints used by the SPA.
-  // Imports, snapshots and other hosted routes keep their token-only contract.
-  if (
+  // Limit browser session access to the batch endpoints used by the SPA and
+  // the read-only snapshot used by Settings > Export. Other imports and
+  // destructive hosted routes keep their token-only contract.
+  const browserBatch =
     request.method === 'POST' &&
     (path === '/budget/transactions/batch' ||
-      path === '/budget/entities/batch') &&
+      path === '/budget/entities/batch');
+  const browserSnapshot =
+    request.method === 'GET' && path === '/budget/snapshot';
+  if (
+    (browserBatch || browserSnapshot) &&
     !request.headers.has('Authorization') &&
     !request.headers.has('X-ACTUAL-TOKEN')
   ) {

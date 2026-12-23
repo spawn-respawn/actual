@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 
 import { runD1Query, withD1Client } from './effect-d1';
 import { changeRegisterTransactions } from './register-transactions';
+import { applyRulesToAddedTransactions } from './rule-management';
 
 export type BudgetTransaction = {
   id: string;
@@ -623,18 +624,23 @@ export class D1BudgetRepository {
     changes: TransactionChanges,
     browserRegister = false,
   ): Promise<number> {
-    const added = changes.added ?? [];
+    const initialAdded = changes.added ?? [];
+    const added =
+      initialAdded.length > 0
+        ? await applyRulesToAddedTransactions(this.database, initialAdded)
+        : initialAdded;
     const updated = changes.updated ?? [];
     const deleted = changes.deleted ?? [];
     const totalChanges = added.length + updated.length + deleted.length;
     if (totalChanges > 90) {
       throw new Error('Transaction batches must contain 90 changes or fewer');
     }
+    const nextChanges = { ...changes, added };
     if (browserRegister) {
-      return changeRegisterTransactions(this.database, changes);
+      return changeRegisterTransactions(this.database, nextChanges);
     }
     await this.assertRevision(changes.revision);
-    await validateTransactionChanges(this.database, changes);
+    await validateTransactionChanges(this.database, nextChanges);
 
     const statements = [
       ...deleted.map(transaction =>

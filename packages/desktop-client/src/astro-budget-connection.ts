@@ -133,6 +133,8 @@ async function budgetRequest(path: string, options?: RequestInit) {
 }
 
 const uiKey = 'actual-d1-ui-prefs';
+const metadataKey = 'actual-d1-metadata-prefs';
+const defaultBudgetName = 'Hosted Budget';
 
 type Command = {
   id?: string;
@@ -185,8 +187,9 @@ export function createAstroBudgetConnection() {
     const request = budgetRequest(`month?month=${encodeURIComponent(month)}`)
       .then(async response => {
         const budget = decodeBudgetMonth(await response.json());
-        if (Option.isNone(budget))
-          {throw new Error('Invalid budget month response');}
+        if (Option.isNone(budget)) {
+          throw new Error('Invalid budget month response');
+        }
         return { budget: budget.value, cells: toCells(budget.value) };
       })
       .catch(error => {
@@ -203,6 +206,27 @@ export function createAstroBudgetConnection() {
     } catch {
       return {};
     }
+  }
+
+  function readMetadata(): Record<string, unknown> {
+    try {
+      const stored = JSON.parse(localStorage.getItem(metadataKey) ?? '{}');
+      return stored && typeof stored === 'object' ? stored : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveMetadata(prefs: Record<string, unknown>) {
+    localStorage.setItem(
+      metadataKey,
+      JSON.stringify({ ...readMetadata(), ...prefs }),
+    );
+  }
+
+  function budgetName() {
+    const name = readMetadata().budgetName;
+    return typeof name === 'string' && name.trim() ? name : defaultBudgetName;
   }
 
   async function refreshCells() {
@@ -226,10 +250,13 @@ export function createAstroBudgetConnection() {
     data: Record<string, unknown>,
     tables = ['notes'],
   ) {
+    const body = JSON.stringify(data);
     const response = await budgetRequest(path, {
       method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body,
+      // Let small mutations finish if the user reloads or navigates away.
+      ...(body.length < 60_000 ? { keepalive: true } : {}),
     });
     clearAstroBudgetReads();
     if (useReplica) {
@@ -609,6 +636,93 @@ export function createAstroBudgetConnection() {
           },
           ['payees', 'transactions', 'rules', 'payee_mapping'],
         );
+      case 'rules-get': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'list' }),
+        });
+        return response.json();
+      }
+      case 'rule-get': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'get', id: args.id }),
+        });
+        return response.json();
+      }
+      case 'rule-add':
+        return write('rules', 'POST', { action: 'add', rule: args }, ['rules']);
+      case 'rule-update':
+        return write('rules', 'POST', { action: 'update', rule: args }, [
+          'rules',
+        ]);
+      case 'rule-delete': {
+        const id = typeof args === 'string' ? args : args.id;
+        return write('rules', 'POST', { action: 'delete', id }, ['rules']);
+      }
+      case 'rule-delete-all': {
+        const ids = Array.isArray(args) ? args : args.ids;
+        return write('rules', 'POST', { action: 'delete-all', ids }, ['rules']);
+      }
+      case 'payees-get-rules': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'payee-rules', id: args.id }),
+        });
+        return response.json();
+      }
+      case 'payees-get-rule-counts': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'payee-rule-counts' }),
+        });
+        return response.json();
+      }
+      case 'rule-add-payee-rename':
+        return write(
+          'rules',
+          'POST',
+          {
+            action: 'payee-rename',
+            fromNames: args.fromNames,
+            to: args.to,
+          },
+          ['rules'],
+        );
+      case 'rule-validate': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'validate', rule: args }),
+        });
+        return response.json();
+      }
+      case 'rule-apply-actions':
+        return write(
+          'rules',
+          'POST',
+          {
+            action: 'apply-actions',
+            transactions: args.transactions,
+            actions: args.actions,
+          },
+          ['rules', 'transactions'],
+        );
+      case 'rules-run': {
+        const response = await budgetRequest('rules', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'run',
+            transaction: args.transaction,
+          }),
+        });
+        return response.json();
+      }
       case 'undo':
       case 'redo':
         return write('history', 'POST', { action: name }, [
@@ -711,7 +825,44 @@ export function createAstroBudgetConnection() {
       case 'get-budget-bounds':
         return { start: '1900-01', end: '2099-12' };
       case 'load-prefs':
-        return { id: 'astro-d1' };
+        return {
+          ...readMetadata(),
+          id: 'astro-d1',
+          budgetName: budgetName(),
+        };
+      case 'save-prefs':
+        saveMetadata(args ?? {});
+        return null;
+      case 'get-budgets':
+        return [
+          {
+            id: 'astro-d1',
+            name: budgetName(),
+            state: 'local',
+            hasKey: false,
+          },
+        ];
+      case 'get-remote-files':
+        return [];
+      case 'close-budget':
+        window.location.assign('/d1/files');
+        return null;
+      case 'load-budget':
+        window.location.assign('/d1/budget');
+        return { error: null };
+      case 'create-budget':
+        window.location.assign('/d1/budget');
+        return null;
+      case 'export-budget': {
+        const response = await fetch('/api/budget/snapshot');
+        if (!response.ok) {
+          return {
+            error: response.status === 401 ? 'unauthorized' : 'export-failed',
+          };
+        }
+        const snapshot = await response.json();
+        return { data: JSON.stringify(snapshot), warnings: [] };
+      }
       case 'preferences/get':
         return (await budgetRequest('preferences')).json();
       case 'preferences/save':
@@ -742,6 +893,81 @@ export function createAstroBudgetConnection() {
           },
           ['categories'],
         );
+      case 'budget/apply-goal-template':
+        return write(
+          'templates',
+          'POST',
+          { action: 'apply', month, force: false },
+          ['zero_budgets', 'reflect_budgets', 'categories'],
+        );
+      case 'budget/overwrite-goal-template':
+        return write(
+          'templates',
+          'POST',
+          { action: 'apply', month, force: true },
+          ['zero_budgets', 'reflect_budgets', 'categories'],
+        );
+      case 'budget/apply-single-template':
+        if (typeof args.category !== 'string') {
+          throw new Error('Expected a category id');
+        }
+        return write(
+          'templates',
+          'POST',
+          {
+            action: 'apply',
+            month,
+            force: true,
+            categoryIds: [args.category],
+          },
+          ['zero_budgets', 'reflect_budgets', 'categories'],
+        );
+      case 'budget/apply-multiple-templates': {
+        const categoryIds = args.categoryIds;
+        if (
+          !Array.isArray(categoryIds) ||
+          categoryIds.some(id => typeof id !== 'string')
+        ) {
+          throw new Error('Expected category ids');
+        }
+        return write(
+          'templates',
+          'POST',
+          { action: 'apply', month, force: true, categoryIds },
+          ['zero_budgets', 'reflect_budgets', 'categories'],
+        );
+      }
+      case 'budget/cleanup-goal-template':
+        return write('templates', 'POST', { action: 'cleanup', month }, [
+          'zero_budgets',
+          'reflect_budgets',
+          'categories',
+        ]);
+      case 'budget/check-templates': {
+        const response = await budgetRequest('templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'check' }),
+        });
+        return response.json();
+      }
+      case 'budget/dry-run-category-template': {
+        const { categoryId, templates } = args;
+        if (typeof categoryId !== 'string' || !Array.isArray(templates)) {
+          throw new Error('Expected category id and templates');
+        }
+        const response = await budgetRequest('templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'dry-run',
+            month,
+            categoryId,
+            templates,
+          }),
+        });
+        return response.json();
+      }
       case 'budget/create-cleanup-group':
         return write(
           'automations',

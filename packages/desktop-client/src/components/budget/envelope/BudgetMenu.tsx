@@ -1,9 +1,9 @@
-import React from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Menu } from '@actual-app/components/menu';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 
 type BudgetMenuProps = Omit<
@@ -66,7 +66,7 @@ export function BudgetMenu({
           name: 'set-single-12-avg',
           text: t('Set to yearly average'),
         },
-        ...(isGoalTemplatesEnabled
+        ...(isAstroBudget || isGoalTemplatesEnabled
           ? [
               {
                 name: 'apply-single-category-template',

@@ -29,6 +29,7 @@ import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { GlobalKeys } from './GlobalKeys';
+import { BudgetFileSelection } from './manager/BudgetFileSelection';
 import { MobileBankSyncAccountEditPage } from './mobile/banksync/MobileBankSyncAccountEditPage';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
 import { TransactionEdit } from './mobile/transactions/TransactionEdit';
@@ -211,13 +212,9 @@ export function FinancesApp() {
         <RouterBehaviors />
         <ContextMenu />
         <GlobalKeys />
-        {!isAstroBudget && (
-          <>
-            <CommandBar />
-            <TourAutoOffer />
-            <Tour />
-          </>
-        )}
+        {!isAstroBudget && <CommandBar />}
+        <TourAutoOffer />
+        <Tour />
         <View
           style={{
             flexDirection: 'row',
@@ -264,7 +261,7 @@ export function FinancesApp() {
                   {isNarrowWidth && <MobilePageHeaderSlot />}
 
                   {isAstroBudget &&
-                  !/^\/(?:budget|settings|tags|(?:categories|transactions)\/[^/]+|(?:accounts|payees|schedules)(?:\/[^/]+)?|reports(?:\/.*)?)?\/?$/.test(
+                  !/^\/(?:budget|settings|tags|rules(?:\/[^/]+)?|files|(?:categories|transactions)\/[^/]+|(?:accounts|payees|schedules)(?:\/[^/]+)?|reports(?:\/.*)?)?\/?$/.test(
                     location.pathname,
                   ) ? (
                     <PageUnavailable />
@@ -388,6 +385,17 @@ export function FinancesApp() {
                         }
                       />
                       <Route path="/tags" element={<ManageTagsPage />} />
+                      <Route
+                        path="/files"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <BudgetFileSelection />
+                          </ErrorBoundary>
+                        }
+                      />
                       <Route path="/settings" element={<Settings />} />
 
                       <Route

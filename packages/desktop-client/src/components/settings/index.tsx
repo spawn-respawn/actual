@@ -236,7 +236,6 @@ export function Settings() {
             <AuthSettings />
             <EncryptionSettings />
             {isElectron() && <Backups />}
-            <ExportBudget />
             <AdvancedToggle>
               <AdvancedAbout />
               <ResetCache />
@@ -246,6 +245,12 @@ export function Settings() {
             </AdvancedToggle>
           </>
         )}
+        {isAstroBudget && (
+          <AdvancedToggle>
+            <ResetCache />
+          </AdvancedToggle>
+        )}
+        <ExportBudget />
       </View>
     </Page>
   );

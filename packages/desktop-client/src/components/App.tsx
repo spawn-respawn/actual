@@ -83,11 +83,12 @@ function AppInner() {
     async function init() {
       if (isAstroBudget) {
         await initConnection();
-        const [global, synced] = await Promise.all([
+        const [local, global, synced] = await Promise.all([
+          send('load-prefs'),
           send('load-global-prefs'),
           send('preferences/get'),
         ]);
-        dispatch(setPrefs({ local: { id: 'astro-d1' }, global, synced }));
+        dispatch(setPrefs({ local, global, synced }));
         setAstroReady(true);
         return;
       }
