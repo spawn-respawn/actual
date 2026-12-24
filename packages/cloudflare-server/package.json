@@ -13,7 +13,9 @@
     "./account-queries": "./src/budget/account-queries.ts",
     "./budget-month-schema": "./src/budget/budget-month-schema.ts",
     "./replica-format": "./src/files/replica-format.ts",
-    "./transaction-read-spec": "./src/budget/transaction-read-spec.ts"
+    "./transaction-read-spec": "./src/budget/transaction-read-spec.ts",
+    "./hosted-api": "./src/contracts/hosted-api.ts",
+    "./hosted-client": "./src/contracts/hosted-client.ts"
   },
   "scripts": {
     "build": "vite build --mode production",

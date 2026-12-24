@@ -1,5 +1,6 @@
 import { BudgetMonthSchema } from '@actual-app/cloudflare-server/budget-month-schema';
 import type { BudgetMonth } from '@actual-app/cloudflare-server/budget-month-schema';
+import { createHostedApiClient } from '@actual-app/cloudflare-server/hosted-client';
 import { getCurrency } from '@actual-app/core/shared/currencies';
 import {
   currentMonth as getCurrentMonth,
@@ -13,10 +14,7 @@ import {
   integerToAmount,
 } from '@actual-app/core/shared/util';
 import type { NumberFormats } from '@actual-app/core/shared/util';
-import type {
-  CategoryGroupEntity,
-  NoteEntity,
-} from '@actual-app/core/types/models';
+import type { CategoryGroupEntity } from '@actual-app/core/types/models';
 import type { GlobalPrefs } from '@actual-app/core/types/prefs';
 import { Option, Schema } from 'effect';
 
@@ -36,6 +34,7 @@ const recordReads = {
 } as const;
 
 const decodeBudgetMonth = Schema.decodeUnknownOption(BudgetMonthSchema);
+const hosted = createHostedApiClient(budgetRequest);
 
 function legacyBudgetMonth(budget: BudgetMonth) {
   const envelope = 'toBudget' in budget.summary ? budget.summary : null;
@@ -167,20 +166,7 @@ function toCells(budget: BudgetMonth) {
 }
 
 async function readCategories() {
-  type CategoryRow = {
-    id: string;
-    name: string;
-    income: number;
-    hidden: number;
-    goal_def?: string;
-    cleanup_def?: string;
-    template_settings?: string;
-  };
-  const {
-    groups,
-  }: {
-    groups: Array<CategoryRow & { categories: CategoryRow[] }>;
-  } = await (await budgetRequest('categories')).json();
+  const { groups } = await hosted.getCategories();
   const grouped: CategoryGroupEntity[] = groups.map(group => ({
     id: group.id,
     name: group.name,
@@ -213,7 +199,8 @@ async function readCategories() {
 }
 
 async function budgetRequest(path: string, options?: RequestInit) {
-  const response = await fetch(`/api/budget/${path}`, options);
+  const url = path.startsWith('/') ? path : `/api/budget/${path}`;
+  const response = await fetch(url, options);
   if (!response.ok) {
     throw new Error(`Budget request failed (${response.status})`);
   }
@@ -314,10 +301,7 @@ export function createAstroBudgetConnection() {
   }
 
   async function formulaPreferences(args: Record<string, unknown>) {
-    const prefs = (await (await budgetRequest('preferences')).json()) as Record<
-      string,
-      unknown
-    >;
+    const prefs = await hosted.getPreferences();
     const value = (key: string) => {
       const raw = prefs[key];
       return raw === null || raw === undefined ? null : String(raw);
@@ -716,14 +700,12 @@ export function createAstroBudgetConnection() {
   async function readNote(id: unknown) {
     if (typeof id !== 'string') throw new Error('Missing note id');
     if (localNotes) return (await localNotes()).readLocalNote(id);
-    const response = await budgetRequest(`notes?id=${encodeURIComponent(id)}`);
-    const { note }: { note: NoteEntity | null } = await response.json();
-    return note;
+    return hosted.getNote(id);
   }
 
   async function readAccountData<Result>(
-    params: URLSearchParams,
     readLocal: (replica: typeof BudgetReplica) => Promise<Result>,
+    readHosted: () => Promise<Result>,
   ): Promise<Result> {
     if (useReplica) {
       try {
@@ -732,9 +714,7 @@ export function createAstroBudgetConnection() {
         // If the opt-in replica is unavailable, read the canonical D1 data.
       }
     }
-    const response = await budgetRequest(`register?${params}`);
-    const body: { data: Result } = await response.json();
-    return body.data;
+    return readHosted();
   }
 
   const bindingQueries = new Map<string, Record<string, unknown>>();
@@ -985,21 +965,15 @@ export function createAstroBudgetConnection() {
     switch (name) {
       case 'accounts-get':
         return readAccountData(
-          new URLSearchParams({ kind: 'accounts' }),
           replica => replica.listReplicaAccounts(),
+          () => hosted.getAccounts(),
         );
-      case 'payees-get': {
-        const response = await budgetRequest('register?kind=payees');
-        return (await response.json()).data;
-      }
-      case 'common-payees-get': {
-        const response = await budgetRequest('register?kind=common-payees');
-        return (await response.json()).data;
-      }
-      case 'tags-get': {
-        const response = await budgetRequest('tags');
-        return (await response.json()).result;
-      }
+      case 'payees-get':
+        return hosted.getPayees();
+      case 'common-payees-get':
+        return hosted.getCommonPayees();
+      case 'tags-get':
+        return hosted.getTags();
       case 'tags-create':
       case 'tags-update':
       case 'tags-rename':
@@ -1038,31 +1012,23 @@ export function createAstroBudgetConnection() {
         );
         return name === 'tags-delete' ? args.id : response.result;
       }
-      case 'payees-get-orphaned': {
-        const response = await budgetRequest('register?kind=orphaned-payees');
-        return (await response.json()).data;
-      }
+      case 'payees-get-orphaned':
+        return hosted.getOrphanedPayees();
       case 'account-properties': {
         const account = args.id;
         if (typeof account !== 'string' || !account || account.length > 256) {
           throw new Error('Expected an account id');
         }
         return readAccountData(
-          new URLSearchParams({ kind: 'account-properties', account }),
           replica => replica.readReplicaAccountProperties(account),
+          () => hosted.getAccountProperties(account),
         );
       }
       case 'must-category-transfer': {
         if (typeof args.id !== 'string' || !args.id) {
           throw new Error('Expected a category id');
         }
-        const response = await budgetRequest('categories', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'must-transfer', id: args.id }),
-        });
-        const body = (await response.json()) as { data: boolean };
-        return body.data;
+        return hosted.mustCategoryTransfer(args.id);
       }
       case 'categories-sort': {
         if (
@@ -1466,21 +1432,20 @@ export function createAstroBudgetConnection() {
       case 'get-latest-transaction': {
         const unit =
           name === 'get-earliest-transaction' ? 'earliest' : 'latest';
-        const response = await budgetRequest(`report-balances?unit=${unit}`);
-        return (await response.json()).data;
+        return hosted.getReportBalances(unit);
       }
       case 'get-server-url':
       case 'subscribe-get-user':
         return null;
       case 'get-server-version': {
-        const response = await fetch('/api/info');
-        if (!response.ok) return { error: 'network-failure' };
-        const info = (await response.json()) as {
-          build?: { version?: unknown };
-        };
-        return typeof info.build?.version === 'string'
-          ? { version: info.build.version }
-          : { error: 'network-failure' };
+        try {
+          const info = await hosted.getServerInfo();
+          return typeof info.build?.version === 'string'
+            ? { version: info.build.version }
+            : { error: 'network-failure' };
+        } catch {
+          return { error: 'network-failure' };
+        }
       }
       case 'save-server-prefs':
         return {};
@@ -1536,7 +1501,7 @@ export function createAstroBudgetConnection() {
       case 'formula-load-user-preferences':
         return formulaPreferences(args);
       case 'preferences/get':
-        return (await budgetRequest('preferences')).json();
+        return hosted.getPreferences();
       case 'preferences/save':
         return write('preferences', 'PUT', args, ['preferences']);
       case 'reset-budget-cache':
@@ -1547,9 +1512,7 @@ export function createAstroBudgetConnection() {
         // This legacy RPC takes the category id as its entire argument.
         const id: unknown = args;
         if (typeof id !== 'string') throw new Error('Expected a category id');
-        const { data } = await (
-          await budgetRequest(`automations?${new URLSearchParams({ id })}`)
-        ).json();
+        const data = await hosted.getCategoryAutomation(id);
         return { [id]: data.templates };
       }
       case 'budget/set-category-automations':
@@ -1615,30 +1578,14 @@ export function createAstroBudgetConnection() {
           'reflect_budgets',
           'categories',
         ]);
-      case 'budget/check-templates': {
-        const response = await budgetRequest('templates', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'check' }),
-        });
-        return response.json();
-      }
+      case 'budget/check-templates':
+        return hosted.checkTemplates();
       case 'budget/dry-run-category-template': {
         const { categoryId, templates } = args;
         if (typeof categoryId !== 'string' || !Array.isArray(templates)) {
           throw new Error('Expected category id and templates');
         }
-        const response = await budgetRequest('templates', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'dry-run',
-            month,
-            categoryId,
-            templates,
-          }),
-        });
-        return response.json();
+        return hosted.dryRunTemplate({ month, categoryId, templates });
       }
       case 'budget/create-cleanup-group':
         return write(
@@ -1907,11 +1854,8 @@ export function createAstroBudgetConnection() {
                     : args;
         return write('dashboard', 'POST', { action: actionMap[name], ...body });
       }
-      case 'report/get': {
-        const response = await fetch('/api/budget/reports');
-        if (!response.ok) throw new Error('Could not load custom reports');
-        return ((await response.json()) as { data: unknown[] }).data;
-      }
+      case 'report/get':
+        return hosted.getReports();
       case 'report/create':
       case 'report/update':
       case 'report/delete': {
@@ -1924,14 +1868,8 @@ export function createAstroBudgetConnection() {
         const report = action === 'delete' ? args : args;
         return write('reports', 'POST', { action, report });
       }
-      case 'schedule/get-upcoming-dates': {
-        const response = await budgetRequest('schedules', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(args),
-        });
-        return ((await response.json()) as { result: string[] }).result;
-      }
+      case 'schedule/get-upcoming-dates':
+        return hosted.getScheduleDates(args);
       case 'schedule/post-transaction': {
         const result = await write(
           'schedules',
@@ -1976,19 +1914,17 @@ export function createAstroBudgetConnection() {
             'Schedule conditions are required to edit a D1 schedule',
           );
         }
-        const response = await fetch('/api/budget/schedules', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        try {
+          const result = await hosted.saveSchedule({
             ...scheduleData,
             conditions: args.conditions,
-          }),
-        });
-        if (!response.ok) throw new Error('Could not save schedule');
-        clearAstroBudgetReads();
-        const result = (await response.json()) as { id: string };
-        window.dispatchEvent(new Event('actual-d1-schedules-changed'));
-        return result.id;
+          });
+          clearAstroBudgetReads();
+          window.dispatchEvent(new Event('actual-d1-schedules-changed'));
+          return result.id;
+        } catch (error) {
+          throw new Error('Could not save schedule', { cause: error });
+        }
       }
       case 'schedule/delete': {
         const result = await write('schedules', 'PATCH', {
@@ -2306,50 +2242,44 @@ export function createAstroBudgetConnection() {
           Object.hasOwn(recordReads, args.table)
         ) {
           const operation = recordReads[args.table as keyof typeof recordReads];
-          const response = await budgetRequest(
-            `metadata?operation=${operation}`,
-          );
-          const { data }: { data: Array<Record<string, unknown>> } =
-            await response.json();
+          const data = await hosted.getMetadata(operation);
           return {
             data: projectMetadata(data, args),
             dependencies: [args.table],
           };
         }
-        if (args.table === 'accounts' || args.table === 'payees') {
-          const response = await budgetRequest(`register?kind=${args.table}`);
-          const { data } = (await response.json()) as {
-            data: Array<Record<string, unknown>>;
-          };
+        if (args.table === 'accounts') {
+          const data = await hosted.getAccounts();
           return {
             data: projectMetadata(
               data.map(row => ({
                 ...row,
                 tombstone: false,
-                ...(args.table === 'accounts'
-                  ? {
-                      offbudget: Boolean(row.offbudget),
-                      closed: Boolean(row.closed),
-                    }
-                  : {
-                      favorite: Boolean(row.favorite),
-                      learn_categories: Boolean(row.learn_categories),
-                    }),
+                offbudget: Boolean(row.offbudget),
+                closed: Boolean(row.closed),
               })),
               args,
             ),
-            dependencies: [args.table],
+            dependencies: ['accounts'],
+          };
+        }
+        if (args.table === 'payees') {
+          const data = await hosted.getPayees();
+          return {
+            data: projectMetadata(
+              data.map(row => ({
+                ...row,
+                tombstone: false,
+                favorite: Boolean(row.favorite),
+                learn_categories: Boolean(row.learn_categories),
+              })),
+              args,
+            ),
+            dependencies: ['payees'],
           };
         }
         if (args.table === 'categories' || args.table === 'category_groups') {
-          const response = await budgetRequest('categories');
-          const { groups } = (await response.json()) as {
-            groups: Array<
-              Record<string, unknown> & {
-                categories?: Array<Record<string, unknown>>;
-              }
-            >;
-          };
+          const { groups } = await hosted.getCategories();
           const tableOptions =
             args.tableOptions && typeof args.tableOptions === 'object'
               ? (args.tableOptions as Record<string, unknown>)
@@ -2394,31 +2324,20 @@ export function createAstroBudgetConnection() {
           };
         }
         if (args.table === 'custom_reports') {
-          const response = await fetch('/api/budget/reports');
-          if (!response.ok) throw new Error('Could not load custom reports');
-          const result = (await response.json()) as { data: unknown[] };
-          return { ...result, dependencies: ['custom_reports'] };
+          return {
+            data: await hosted.getReports(),
+            dependencies: ['custom_reports'],
+          };
         }
         if (args.table === 'dashboard' || args.table === 'dashboard_pages') {
-          const response = await fetch(
-            `/api/budget/dashboard?table=${args.table}`,
-          );
-          if (!response.ok) throw new Error('Could not load dashboard data');
-          const result = (await response.json()) as { data: unknown[] };
-          return { ...result, dependencies: [args.table] };
+          const table = args.table;
+          return {
+            data: await hosted.getDashboard(table),
+            dependencies: [table],
+          };
         }
         if (args.table === 'schedules') {
-          const response = await fetch('/api/budget/schedules');
-          if (!response.ok) throw new Error('Could not load schedules');
-          const { data } = (await response.json()) as {
-            data: Array<{
-              id: string;
-              schedule: string;
-              rule: string;
-              next_date: number | null;
-              has_transaction: number;
-            }>;
-          };
+          const data = await hosted.getSchedules();
           let schedules: Array<Record<string, unknown>>;
           try {
             schedules = data.map(row => {
@@ -2517,10 +2436,10 @@ export function createAstroBudgetConnection() {
           return { data: schedules, dependencies: ['schedules'] };
         }
         if (args.table === 'transaction_filters') {
-          const response = await fetch('/api/budget/filters');
-          if (!response.ok) throw new Error('Could not load saved filters');
-          const result = (await response.json()) as { data: unknown[] };
-          return { ...result, dependencies: ['transaction_filters'] };
+          return {
+            data: await hosted.getTransactionFilters(),
+            dependencies: ['transaction_filters'],
+          };
         }
         if (args.table !== 'notes') {
           throw new Error('Unsupported query in the D1 budget');
