@@ -20,6 +20,7 @@ export type FilesEnv = HostedAuthEnv & {
   SNAPSHOTS?: R2Bucket;
   FILES?: R2Bucket;
   FILE_UPLOAD_LIMIT_BYTES?: string | number;
+  SYNC_GROUPS?: DurableObjectNamespace;
 };
 
 type FileApiRoute =
@@ -82,12 +83,12 @@ export async function handleFilesRequest(
     return userCreateKey(repository, auth, body);
   }
   if (route === 'reset-user-file') {
-    return resetUserFile(repository, auth, body);
+    return resetUserFile(env, repository, auth, body);
   }
   if (route === 'update-user-filename') {
     return updateUserFilename(repository, auth, body);
   }
-  return deleteUserFile(repository, auth, body);
+  return deleteUserFile(env, repository, auth, body);
 }
 
 async function listUserFiles(
@@ -379,6 +380,7 @@ async function userCreateKey(
 }
 
 async function resetUserFile(
+  env: FilesEnv,
   repository: D1Repository,
   auth: HostedPrincipal,
   body: Record<string, unknown>,
@@ -389,6 +391,7 @@ async function resetUserFile(
   }
   const file = await getOwnedFile(repository, auth, fileId);
   if (file instanceof Response) return file;
+  await clearSyncGroup(env, file.currentGroupId);
   await repository.updateFile(fileId, { currentGroupId: null });
   return Response.json({ status: 'ok' });
 }
@@ -412,6 +415,7 @@ async function updateUserFilename(
 }
 
 async function deleteUserFile(
+  env: FilesEnv,
   repository: D1Repository,
   auth: HostedPrincipal,
   body: Record<string, unknown>,
@@ -423,6 +427,7 @@ async function deleteUserFile(
   if (!isValidFileId(fileId)) return textError(400, 'invalid fileId');
   const file = await getOwnedFile(repository, auth, fileId);
   if (file instanceof Response) return file;
+  await clearSyncGroup(env, file.currentGroupId);
   await repository.updateFile(fileId, { deleted: true });
   return Response.json({ status: 'ok' });
 }
@@ -496,6 +501,20 @@ function fileBucket(env: FilesEnv): R2Bucket | null {
 
 function fileKey(fileId: string): string {
   return `files/${fileId}.blob`;
+}
+
+async function clearSyncGroup(
+  env: FilesEnv,
+  groupId: string | null,
+): Promise<void> {
+  if (!groupId || !env.SYNC_GROUPS) return;
+  try {
+    const stub = env.SYNC_GROUPS.get(env.SYNC_GROUPS.idFromName(groupId));
+    await stub.fetch('https://sync-group/', { method: 'DELETE' });
+  } catch {
+    // File metadata changes still proceed; group cleanup is retried by
+    // maintenance if the Durable Object is temporarily unavailable.
+  }
 }
 
 async function readJsonObject(

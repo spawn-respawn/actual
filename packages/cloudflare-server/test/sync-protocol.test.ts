@@ -213,6 +213,58 @@ describe('Cloudflare /sync protocol', () => {
     expect(oldVersion.status).toBe(400);
     await expect(oldVersion.text()).resolves.toBe('file-old-version');
   });
+
+  it('clears Durable Object sync state when resetting or deleting a file', async () => {
+    const binding = workerEnv.SYNC_GROUPS;
+    if (!binding) throw new Error('SYNC_GROUPS binding required');
+    const stub = binding.get(binding.idFromName('group-1'));
+    await stub.fetch('https://sync-group/', { method: 'DELETE' });
+    const ts1 = new Timestamp(1565374471903, 0, 'client1').toString();
+    await syncRequest({
+      fileId: 'file1',
+      groupId: 'group-1',
+      keyId: 'key1',
+      since: '0',
+      messages: [
+        create(MessageEnvelopeSchema, {
+          timestamp: ts1,
+          isEncrypted: false,
+          content: new TextEncoder().encode('persisted'),
+        }),
+      ],
+    });
+    const readGroup = async () => {
+      const response = await stub.fetch('https://sync-group/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/actual-sync' },
+        body: toBinary(
+          SyncRequestSchema,
+          create(SyncRequestSchema, {
+            fileId: 'file1',
+            groupId: 'group-1',
+            keyId: 'key1',
+            since: '0',
+            messages: [],
+          }),
+        ),
+      });
+      return fromBinary(
+        SyncResponseSchema,
+        new Uint8Array(await response.arrayBuffer()),
+      );
+    };
+    expect((await readGroup()).messages).toHaveLength(1);
+    const reset = await SELF.fetch(`${origin}/sync/reset-user-file`, {
+      method: 'POST',
+      headers: {
+        'X-ACTUAL-TOKEN': ownerToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fileId: 'file1' }),
+    });
+    expect(reset.status).toBe(200);
+    expect((await readGroup()).messages).toHaveLength(0);
+  });
 });
 
 async function syncRequest(

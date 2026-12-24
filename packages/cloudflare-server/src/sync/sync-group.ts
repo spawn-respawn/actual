@@ -35,10 +35,18 @@ export class SyncGroup extends DurableObject<Record<string, unknown>> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (request.method === 'DELETE') {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          'DELETE FROM messages_binary; DELETE FROM messages_merkles;',
+        );
+      });
+      return new Response(null, { status: 204 });
+    }
     if (request.method !== 'POST') {
       return new Response(null, {
         status: 405,
-        headers: { Allow: 'POST' },
+        headers: { Allow: 'POST, DELETE' },
       });
     }
     let requestPb;
