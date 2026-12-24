@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
 
+import { handleAdminRequest } from './admin-api';
 import { handleAccountRequest } from './auth';
 import {
   ADDITIONAL_BUDGET_TABLES,
@@ -14,13 +15,21 @@ import type {
 } from './budget-repository';
 import { loadRuntimeConfig, RuntimeConfigError } from './config';
 import { handleCorsProxyRequest } from './cors-proxy';
+import { D1Repository } from './d1-repository';
 import { runD1Query } from './effect-d1';
+import { handleFilesRequest } from './files-api';
+import {
+  authenticateHostedRequest,
+  canAccessHostedBudget,
+  jsonError,
+} from './hosted-auth';
 import {
   HostedPayloadTooLarge,
   InvalidHostedRequest,
   RevisionConflict,
 } from './hosted-errors';
 import { JsonObject } from './hosted-schema';
+import { runOperationalCleanup } from './maintenance';
 import {
   BUILD_INFO,
   logFailure,
@@ -31,7 +40,10 @@ import {
   routeMetricKey,
   runtimeMetrics,
 } from './observability';
+import { enforceRateLimit } from './rate-limit';
+import { catchUpSchedules } from './schedule-post';
 import { applySecurityHeaders } from './security-headers';
+import { handleSyncProtocol } from './sync-api';
 
 const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
 const isRequestObject = Schema.is(JsonObject);
@@ -43,6 +55,7 @@ const isSnapshotKey = Schema.is(
   ),
 );
 
+export { SyncGroup } from './sync-group';
 export { D1BudgetRepository } from './budget-repository';
 export type {
   BudgetAccountImport,
@@ -73,6 +86,11 @@ export type Env = {
   CORS_PROXY_ALLOWED_ORIGINS?: string;
   CORS_PROXY_ALLOWLIST_URL?: string;
   CORS_PROXY_ALLOWLIST_TTL_SECONDS?: string | number;
+  FILES?: R2Bucket;
+  FILE_UPLOAD_LIMIT_BYTES?: string | number;
+  SNAPSHOT_RETENTION_DAYS?: string | number;
+  SNAPSHOT_ORPHAN_GRACE_MS?: string | number;
+  SYNC_GROUPS?: DurableObjectNamespace;
 };
 
 async function handleRequest(
@@ -86,8 +104,25 @@ async function handleRequest(
     if (pathname.startsWith('/account/')) {
       return handleAccountRequest(request, env, pathname);
     }
+    if (pathname.startsWith('/admin')) {
+      const response = await handleAdminRequest(request, env, pathname);
+      return response ?? new Response('Not found', { status: 404 });
+    }
     if (pathname.startsWith('/cors-proxy')) {
       return handleCorsProxyRequest(request, env, pathname);
+    }
+    if (pathname === '/list-user-files') {
+      const response = await handleFilesRequest(request, env, pathname);
+      return response ?? new Response('Not found', { status: 404 });
+    }
+    if (pathname === '/sync') {
+      const response = await handleSyncProtocol(request, env, pathname);
+      return response ?? new Response('Not found', { status: 404 });
+    }
+    if (pathname.startsWith('/sync/')) {
+      const response = await handleFilesRequest(request, env, pathname);
+      if (response !== null) return response;
+      return new Response('Not found', { status: 404 });
     }
     if (pathname.startsWith('/budget/')) {
       return handleBudgetRequest(
@@ -97,9 +132,6 @@ async function handleRequest(
         browserRegister,
         requestId,
       );
-    }
-    if (pathname === '/list-user-files') {
-      return handleHostedFileList(request, env);
     }
     if (pathname === '/mode') return handleMode(env);
     if (pathname === '/info') return handleInfo();
@@ -148,39 +180,6 @@ function handleMetrics(): Response {
   });
 }
 
-function handleHostedFileList(request: Request, env: Env): Response {
-  if (!env.SINGLE_USER_TOKEN) {
-    return Response.json(
-      { status: 'error', reason: 'server is not configured' },
-      { status: 503 },
-    );
-  }
-  if (
-    request.headers.get('X-ACTUAL-TOKEN') !== env.SINGLE_USER_TOKEN &&
-    request.headers.get('Authorization') !== `Bearer ${env.SINGLE_USER_TOKEN}`
-  ) {
-    return Response.json(
-      { status: 'error', reason: 'unauthorized' },
-      { status: 401 },
-    );
-  }
-
-  return Response.json({
-    status: 'ok',
-    data: [
-      {
-        deleted: false,
-        fileId: 'hosted-budget',
-        groupId: 'hosted-budget',
-        name: 'Hosted Budget',
-        encryptKeyId: '',
-        owner: 'single-user',
-        usersWithAccess: [],
-      },
-    ],
-  });
-}
-
 async function handleBudgetRequest(
   request: Request,
   env: Env,
@@ -188,21 +187,17 @@ async function handleBudgetRequest(
   browserRegister: boolean,
   requestId: string,
 ): Promise<Response> {
-  if (!env.SINGLE_USER_TOKEN) {
-    return Response.json(
-      { error: 'server is not configured' },
-      { status: 503 },
-    );
-  }
-  if (
-    request.headers.get('Authorization') !==
-      `Bearer ${env.SINGLE_USER_TOKEN}` &&
-    request.headers.get('X-ACTUAL-TOKEN') !== env.SINGLE_USER_TOKEN
-  ) {
-    return Response.json({ error: 'unauthorized' }, { status: 401 });
-  }
-
+  const auth = await authenticateHostedRequest(request, env);
+  if (auth instanceof Response) return auth;
   const repository = new D1BudgetRepository(env.DB);
+  if (
+    auth.kind === 'user' &&
+    !(await canAccessHostedBudget(new D1Repository(env.DB), auth))
+  ) {
+    return jsonError(403, 'forbidden', 'file-access-not-allowed');
+  }
+  const rateLimited = await rateLimitBudgetRequest(request, env, pathname);
+  if (rateLimited !== null) return rateLimited;
 
   try {
     if (request.method === 'GET' && pathname === '/budget/transactions') {
@@ -214,6 +209,10 @@ async function handleBudgetRequest(
 
     if (request.method === 'GET' && pathname === '/budget/snapshot') {
       return Response.json(await repository.getSnapshot());
+    }
+
+    if (request.method === 'GET' && pathname === '/budget/snapshot/list') {
+      return Response.json({ snapshots: await repository.listSnapshots() });
     }
 
     if (request.method === 'POST' && pathname === '/budget/snapshot/export') {
@@ -361,6 +360,31 @@ async function handleBudgetRequest(
   }
 
   return new Response('Not found', { status: 404 });
+}
+
+async function rateLimitBudgetRequest(
+  request: Request,
+  env: Env,
+  pathname: string,
+): Promise<Response | null> {
+  if (
+    pathname === '/budget/import' ||
+    pathname === '/budget/import/commit' ||
+    pathname === '/budget/snapshot/restore'
+  ) {
+    return enforceRateLimit(env.DB, request, 'import', 60, 60);
+  }
+  if (pathname === '/budget/snapshot/export') {
+    return enforceRateLimit(env.DB, request, 'snapshot', 60, 60);
+  }
+  if (
+    request.method === 'PATCH' ||
+    pathname === '/budget/transactions/batch' ||
+    pathname === '/budget/entities/batch'
+  ) {
+    return enforceRateLimit(env.DB, request, 'mutation', 600, 60);
+  }
+  return null;
 }
 
 function parseTransactionChanges(value: unknown): TransactionChanges {
@@ -647,5 +671,9 @@ export async function serveHostedApi(
 export default {
   fetch(request, env) {
     return serveHostedApi(request, env);
+  },
+  async scheduled(controller, env) {
+    await runOperationalCleanup(env);
+    await catchUpSchedules(env.DB, new Date(controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;

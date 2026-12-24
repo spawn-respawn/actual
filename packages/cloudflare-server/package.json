@@ -26,6 +26,7 @@
     "deploy:astro-production": "npm run build:astro-production && wrangler deploy --config dist/astro/server/wrangler.json",
     "check:production": "node scripts/verify-production-config.mjs",
     "rehearse:migration": "node scripts/rehearse-migration.mjs",
+    "revoke:sessions": "node scripts/revoke-sessions.mjs",
     "check:astro": "astro check --tsconfig astro/tsconfig.json",
     "dev": "vite dev",
     "import:sqlite": "node scripts/import-sqlite-to-d1.mjs",
@@ -40,6 +41,7 @@
   },
   "dependencies": {
     "@actual-app/core": "file:../loot-core",
+    "@actual-app/crdt": "^3.1.1",
     "@effect/sql-d1": "^0.50.0",
     "@noble/hashes": "^1.8.0",
     "bcryptjs": "^3.0.3",

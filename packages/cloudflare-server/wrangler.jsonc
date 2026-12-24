@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-07-01",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": { "crons": ["*/15 * * * *"] },
   "vars": {
     "ENVIRONMENT": "development",
     "SINGLE_USER_TOKEN": "development-token",
@@ -31,4 +32,8 @@
       "migrations_dir": "migrations",
     },
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "SYNC_GROUPS", "class_name": "SyncGroup" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncGroup"] }],
 }

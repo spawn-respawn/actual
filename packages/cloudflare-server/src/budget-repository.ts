@@ -186,6 +186,15 @@ export type BudgetSnapshot = {
   revision?: number;
 };
 
+export type BudgetSnapshotRecord = {
+  id: string;
+  fileId: string;
+  key: string;
+  checksum: string;
+  revision: number;
+  createdAt: string;
+};
+
 export type AccountUpdate = {
   id: string;
   name?: string;
@@ -533,26 +542,68 @@ export class D1BudgetRepository {
       .first<{ snapshot_revision: number }>();
     const revision = (current?.snapshot_revision ?? 0) + 1;
     if (current === null) {
-      await this.database
-        .prepare(
-          `INSERT INTO budget_files
-           (id, name, snapshot_revision, snapshot_key, snapshot_checksum)
-           VALUES (?, ?, ?, ?, ?)`,
-        )
-        .bind('hosted-budget', 'Hosted Budget', revision, key, checksum)
-        .run();
+      await this.database.batch([
+        this.database
+          .prepare(
+            `INSERT INTO budget_files
+             (id, name, snapshot_revision, snapshot_key, snapshot_checksum)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .bind('hosted-budget', 'Hosted Budget', revision, key, checksum),
+        this.database
+          .prepare(
+            `INSERT INTO budget_snapshots
+             (id, file_id, key, checksum, revision)
+             VALUES (?, 'hosted-budget', ?, ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), key, checksum, revision),
+      ]);
     } else {
-      await this.database
-        .prepare(
-          `UPDATE budget_files
-           SET snapshot_revision = ?, snapshot_key = ?, snapshot_checksum = ?,
-             updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-        )
-        .bind(revision, key, checksum, 'hosted-budget')
-        .run();
+      await this.database.batch([
+        this.database
+          .prepare(
+            `UPDATE budget_files
+             SET snapshot_revision = ?, snapshot_key = ?, snapshot_checksum = ?,
+               updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+          )
+          .bind(revision, key, checksum, 'hosted-budget'),
+        this.database
+          .prepare(
+            `INSERT INTO budget_snapshots
+             (id, file_id, key, checksum, revision)
+             VALUES (?, 'hosted-budget', ?, ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), key, checksum, revision),
+      ]);
     }
     return revision;
+  }
+
+  async listSnapshots(limit = 100): Promise<BudgetSnapshotRecord[]> {
+    const { results } = await this.database
+      .prepare(
+        `SELECT id, file_id, key, checksum, revision, created_at
+         FROM budget_snapshots WHERE file_id = 'hosted-budget'
+         ORDER BY created_at DESC, revision DESC LIMIT ?`,
+      )
+      .bind(Math.min(Math.max(limit, 1), 500))
+      .all<{
+        id: string;
+        file_id: string;
+        key: string;
+        checksum: string;
+        revision: number;
+        created_at: string;
+      }>();
+    return results.map(row => ({
+      id: row.id,
+      fileId: row.file_id,
+      key: row.key,
+      checksum: row.checksum,
+      revision: row.revision,
+      createdAt: row.created_at,
+    }));
   }
 
   async listTransactions(limit = 100): Promise<BudgetTransaction[]> {
@@ -571,24 +622,21 @@ export class D1BudgetRepository {
     transactionId: string,
     patch: TransactionPatch,
   ): Promise<BudgetTransaction> {
-    const assignments: string[] = [];
-    const values: (string | number | null)[] = [];
-
-    addUpdate(assignments, values, 'account_id', patch.accountId);
-    addUpdate(assignments, values, 'payee_id', patch.payeeId);
-    addUpdate(assignments, values, 'category_id', patch.categoryId);
-    addUpdate(assignments, values, 'amount', patch.amount);
-    addUpdate(assignments, values, 'description', patch.description);
-    addUpdate(assignments, values, 'notes', patch.notes);
-    addUpdate(assignments, values, 'date', patch.date);
-    addUpdate(
-      assignments,
-      values,
-      'tombstone',
-      patch.tombstone === undefined ? undefined : patch.tombstone ? 1 : 0,
-    );
-
-    if (assignments.length === 0) {
+    const fields = [
+      ['accountId', 'account_id', patch.accountId],
+      ['payeeId', 'payee_id', patch.payeeId],
+      ['categoryId', 'category_id', patch.categoryId],
+      ['amount', 'amount', patch.amount],
+      ['description', 'description', patch.description],
+      ['notes', 'notes', patch.notes],
+      ['date', 'date', patch.date],
+      [
+        'tombstone',
+        'tombstone',
+        patch.tombstone === undefined ? undefined : patch.tombstone ? 1 : 0,
+      ],
+    ] as const;
+    if (fields.every(([, , value]) => value === undefined)) {
       throw new Error('Transaction update cannot be empty');
     }
     assertD1RowSize(patch, 'Transaction update');
@@ -600,15 +648,29 @@ export class D1BudgetRepository {
       'Transaction',
       false,
     );
-
+    const values: (string | number | null)[] = [];
+    for (const [, , value] of fields) {
+      values.push(
+        value === undefined ? 0 : 1,
+        value === undefined ? null : value,
+      );
+    }
+    values.push(transactionId);
     const [result] = await this.database.batch([
       this.database
         .prepare(
-          `UPDATE budget_transactions
-           SET ${assignments.join(', ')}
+          `UPDATE budget_transactions SET
+             account_id = CASE WHEN ? THEN ? ELSE account_id END,
+             payee_id = CASE WHEN ? THEN ? ELSE payee_id END,
+             category_id = CASE WHEN ? THEN ? ELSE category_id END,
+             amount = CASE WHEN ? THEN ? ELSE amount END,
+             description = CASE WHEN ? THEN ? ELSE description END,
+             notes = CASE WHEN ? THEN ? ELSE notes END,
+             date = CASE WHEN ? THEN ? ELSE date END,
+             tombstone = CASE WHEN ? THEN ? ELSE tombstone END
            WHERE id = ?`,
         )
-        .bind(...values, transactionId),
+        .bind(...values),
       this.revisionStatement(),
     ]);
     if (result.meta.changes !== 1) {
@@ -1565,24 +1627,22 @@ async function validateCategoryTransfers(
   sourceIds: string[],
   targetId: string,
 ): Promise<void> {
-  for (let offset = 0; offset < sourceIds.length; offset += 90) {
-    const chunk = sourceIds.slice(offset, offset + 90);
-    const rows = await database
-      .prepare(
-        `SELECT id, is_income FROM budget_categories
-         WHERE id IN (${placeholders(chunk.length + 1)})`,
-      )
-      .bind(...chunk, targetId)
-      .all<{ id: string; is_income: number }>();
-    const target = rows.results.find(row => row.id === targetId);
-    if (
-      target &&
-      rows.results.some(
-        row => row.id !== targetId && row.is_income !== target.is_income,
-      )
-    ) {
-      throw new Error('Cannot transfer between income and expense categories');
-    }
+  const ids = JSON.stringify([...new Set([...sourceIds, targetId])]);
+  const rows = await database
+    .prepare(
+      `SELECT id, is_income FROM budget_categories
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(ids)
+    .all<{ id: string; is_income: number }>();
+  const target = rows.results.find(row => row.id === targetId);
+  if (
+    target &&
+    rows.results.some(
+      row => row.id !== targetId && row.is_income !== target.is_income,
+    )
+  ) {
+    throw new Error('Cannot transfer between income and expense categories');
   }
 }
 
@@ -1617,10 +1677,33 @@ async function validateReference(
   if (id === null || id === undefined) {
     return {};
   }
-  const row = await database
-    .prepare(`SELECT * FROM ${table} WHERE id = ?`)
-    .bind(id)
-    .first<Record<string, unknown>>();
+  let row: Record<string, unknown> | null;
+  if (table === 'budget_accounts') {
+    row = await database
+      .prepare('SELECT * FROM budget_accounts WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+  } else if (table === 'budget_category_groups') {
+    row = await database
+      .prepare('SELECT * FROM budget_category_groups WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+  } else if (table === 'budget_categories') {
+    row = await database
+      .prepare('SELECT * FROM budget_categories WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+  } else if (table === 'budget_payees') {
+    row = await database
+      .prepare('SELECT * FROM budget_payees WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+  } else {
+    row = await database
+      .prepare('SELECT * FROM budget_transactions WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+  }
   if (row === null) {
     throw new Error(`${label} not found: ${id}`);
   }
@@ -1638,20 +1721,20 @@ async function addPayeeMergeStatements(
   if (merge.mergeIds.length === 0) return;
   const mergeIds = [...new Set(merge.mergeIds)];
   const mergeSet = new Set(mergeIds);
-  const mergePlaceholders = placeholders(mergeIds.length);
+  const mergeJson = JSON.stringify(mergeIds);
   statements.push(
     database
       .prepare(
         `UPDATE budget_transactions SET payee_id = ?
-         WHERE payee_id IN (${mergePlaceholders})`,
+         WHERE payee_id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(merge.targetId, ...mergeIds),
+      .bind(merge.targetId, mergeJson),
     database
       .prepare(
         `UPDATE budget_payees SET tombstone = 1
-         WHERE id IN (${mergePlaceholders})`,
+         WHERE id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(...mergeIds),
+      .bind(mergeJson),
   );
 
   const { results } = await database
@@ -1741,8 +1824,6 @@ async function addAccountCloseStatements(
     .first<{ count: number; balance: number }>();
   const count = stats?.count ?? 0;
   const accountBalance = stats?.balance ?? 0;
-  const unlink =
-    'account_id = NULL, bank = NULL, balance_current = NULL, balance_available = NULL, balance_limit = NULL, account_sync_source = NULL, bank_sync_status = NULL';
 
   if (close.forced) {
     statements.push(
@@ -1765,7 +1846,10 @@ async function addAccountCloseStatements(
         .bind(close.id),
       database
         .prepare(
-          `UPDATE budget_accounts SET closed = 1, tombstone = 1, ${unlink}
+          `UPDATE budget_accounts SET closed = 1, tombstone = 1,
+             account_id = NULL, bank = NULL, balance_current = NULL,
+             balance_available = NULL, balance_limit = NULL,
+             account_sync_source = NULL, bank_sync_status = NULL
            WHERE id = ?`,
         )
         .bind(close.id),
@@ -1782,7 +1866,10 @@ async function addAccountCloseStatements(
     statements.push(
       database
         .prepare(
-          `UPDATE budget_accounts SET closed = 1, tombstone = 1, ${unlink}
+          `UPDATE budget_accounts SET closed = 1, tombstone = 1,
+             account_id = NULL, bank = NULL, balance_current = NULL,
+             balance_available = NULL, balance_limit = NULL,
+             account_sync_source = NULL, bank_sync_status = NULL
            WHERE id = ?`,
         )
         .bind(close.id),
@@ -1797,7 +1884,13 @@ async function addAccountCloseStatements(
   }
   statements.push(
     database
-      .prepare(`UPDATE budget_accounts SET closed = 1, ${unlink} WHERE id = ?`)
+      .prepare(
+        `UPDATE budget_accounts SET closed = 1,
+           account_id = NULL, bank = NULL, balance_current = NULL,
+           balance_available = NULL, balance_limit = NULL,
+           account_sync_source = NULL, bank_sync_status = NULL
+         WHERE id = ?`,
+      )
       .bind(close.id),
   );
   if (accountBalance === 0 || close.transferAccountId == null) {
@@ -2034,11 +2127,27 @@ async function addMoveStatements(
     move.targetId,
   );
   for (const update of updates) {
-    statements.push(
-      database
-        .prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ?`)
-        .bind(update.sort_order, update.id),
-    );
+    if (table === 'budget_accounts') {
+      statements.push(
+        database
+          .prepare('UPDATE budget_accounts SET sort_order = ? WHERE id = ?')
+          .bind(update.sort_order, update.id),
+      );
+    } else if (table === 'budget_categories') {
+      statements.push(
+        database
+          .prepare('UPDATE budget_categories SET sort_order = ? WHERE id = ?')
+          .bind(update.sort_order, update.id),
+      );
+    } else {
+      statements.push(
+        database
+          .prepare(
+            'UPDATE budget_category_groups SET sort_order = ? WHERE id = ?',
+          )
+          .bind(update.sort_order, update.id),
+      );
+    }
   }
   if (table === 'budget_categories' && options.groupId !== undefined) {
     statements.push(
@@ -2048,10 +2157,24 @@ async function addMoveStatements(
         )
         .bind(options.groupId, sort_order, move.id),
     );
+  } else if (table === 'budget_accounts') {
+    statements.push(
+      database
+        .prepare('UPDATE budget_accounts SET sort_order = ? WHERE id = ?')
+        .bind(sort_order, move.id),
+    );
+  } else if (table === 'budget_categories') {
+    statements.push(
+      database
+        .prepare('UPDATE budget_categories SET sort_order = ? WHERE id = ?')
+        .bind(sort_order, move.id),
+    );
   } else {
     statements.push(
       database
-        .prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ?`)
+        .prepare(
+          'UPDATE budget_category_groups SET sort_order = ? WHERE id = ?',
+        )
         .bind(sort_order, move.id),
     );
   }
@@ -2201,143 +2324,130 @@ function entityUpdateStatement(
   row: AccountUpdate | CategoryGroupUpdate | CategoryUpdate | PayeeUpdate,
 ): D1PreparedStatement {
   // SAFETY: entity update objects use the same validated runtime shape as inserts.
-  const source = row as unknown as Record<
-    string,
-    string | number | boolean | null | undefined
-  >;
-  const assignments: string[] = [];
-  const values: (string | number | null)[] = [];
-  const fields =
-    table === 'accounts'
-      ? [
-          ['name', source.name],
-          [
-            'offbudget',
-            source.offbudget === undefined
-              ? undefined
-              : source.offbudget
-                ? 1
-                : 0,
-          ],
-          [
-            'closed',
-            source.closed === undefined ? undefined : source.closed ? 1 : 0,
-          ],
-          ['sort_order', source.sortOrder],
-          [
-            'tombstone',
-            source.tombstone === undefined
-              ? undefined
-              : source.tombstone
-                ? 1
-                : 0,
-          ],
-          ['account_sync_source', source.accountSyncSource],
-          ['last_reconciled', source.lastReconciled],
-          ['last_sync', source.lastSync],
-          ['bank_sync_status', source.bankSyncStatus],
-          ['account_group_id', source.accountGroupId],
-        ]
-      : table === 'categoryGroups'
-        ? [
-            ['name', source.name],
-            [
-              'is_income',
-              source.isIncome === undefined
-                ? undefined
-                : source.isIncome
-                  ? 1
-                  : 0,
-            ],
-            ['sort_order', source.sortOrder],
-            [
-              'tombstone',
-              source.tombstone === undefined
-                ? undefined
-                : source.tombstone
-                  ? 1
-                  : 0,
-            ],
-            [
-              'hidden',
-              source.hidden === undefined ? undefined : source.hidden ? 1 : 0,
-            ],
-          ]
-        : table === 'categories'
-          ? [
-              ['name', source.name],
-              [
-                'is_income',
-                source.isIncome === undefined
-                  ? undefined
-                  : source.isIncome
-                    ? 1
-                    : 0,
-              ],
-              ['category_group_id', source.categoryGroupId],
-              ['sort_order', source.sortOrder],
-              [
-                'tombstone',
-                source.tombstone === undefined
-                  ? undefined
-                  : source.tombstone
-                    ? 1
-                    : 0,
-              ],
-              [
-                'hidden',
-                source.hidden === undefined ? undefined : source.hidden ? 1 : 0,
-              ],
-              ['goal_def', source.goalDef],
-              ['cleanup_def', source.cleanupDef],
-              ['template_settings', source.templateSettings],
-            ]
-          : [
-              ['name', source.name],
-              ['transfer_acct', source.transferAccountId],
-              [
-                'favorite',
-                source.favorite === undefined
-                  ? undefined
-                  : source.favorite
-                    ? 1
-                    : 0,
-              ],
-              [
-                'learn_categories',
-                source.learnCategories === undefined
-                  ? undefined
-                  : source.learnCategories
-                    ? 1
-                    : 0,
-              ],
-              [
-                'tombstone',
-                source.tombstone === undefined
-                  ? undefined
-                  : source.tombstone
-                    ? 1
-                    : 0,
-              ],
-              ['category', source.category],
-            ];
-  for (const [column, value] of fields) {
-    addUpdate(assignments, values, String(column), entityValue(value));
+  const source = row as unknown as Record<string, unknown>;
+  const valueFor = (value: unknown): string | number | null =>
+    value === undefined || value === null
+      ? null
+      : typeof value === 'boolean'
+        ? value
+          ? 1
+          : 0
+        : (value as string | number);
+  const defined = (key: string) => (source[key] === undefined ? 0 : 1);
+  if (table === 'accounts') {
+    const keys = [
+      'name',
+      'offbudget',
+      'closed',
+      'sortOrder',
+      'tombstone',
+      'accountSyncSource',
+      'lastReconciled',
+      'lastSync',
+      'bankSyncStatus',
+      'accountGroupId',
+    ] as const;
+    if (keys.every(key => source[key] === undefined)) {
+      throw new Error('Entity update cannot be empty');
+    }
+    const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
+    return database
+      .prepare(
+        `UPDATE budget_accounts SET
+           name = CASE WHEN ? THEN ? ELSE name END,
+           offbudget = CASE WHEN ? THEN ? ELSE offbudget END,
+           closed = CASE WHEN ? THEN ? ELSE closed END,
+           sort_order = CASE WHEN ? THEN ? ELSE sort_order END,
+           tombstone = CASE WHEN ? THEN ? ELSE tombstone END,
+           account_sync_source = CASE WHEN ? THEN ? ELSE account_sync_source END,
+           last_reconciled = CASE WHEN ? THEN ? ELSE last_reconciled END,
+           last_sync = CASE WHEN ? THEN ? ELSE last_sync END,
+           bank_sync_status = CASE WHEN ? THEN ? ELSE bank_sync_status END,
+           account_group_id = CASE WHEN ? THEN ? ELSE account_group_id END
+         WHERE id = ?`,
+      )
+      .bind(...values, source.id);
   }
-  if (assignments.length === 0) {
+  if (table === 'categoryGroups') {
+    const keys = [
+      'name',
+      'isIncome',
+      'sortOrder',
+      'tombstone',
+      'hidden',
+    ] as const;
+    if (keys.every(key => source[key] === undefined)) {
+      throw new Error('Entity update cannot be empty');
+    }
+    const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
+    return database
+      .prepare(
+        `UPDATE budget_category_groups SET
+           name = CASE WHEN ? THEN ? ELSE name END,
+           is_income = CASE WHEN ? THEN ? ELSE is_income END,
+           sort_order = CASE WHEN ? THEN ? ELSE sort_order END,
+           tombstone = CASE WHEN ? THEN ? ELSE tombstone END,
+           hidden = CASE WHEN ? THEN ? ELSE hidden END
+         WHERE id = ?`,
+      )
+      .bind(...values, source.id);
+  }
+  if (table === 'categories') {
+    const keys = [
+      'name',
+      'isIncome',
+      'categoryGroupId',
+      'sortOrder',
+      'tombstone',
+      'hidden',
+      'goalDef',
+      'cleanupDef',
+      'templateSettings',
+    ] as const;
+    if (keys.every(key => source[key] === undefined)) {
+      throw new Error('Entity update cannot be empty');
+    }
+    const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
+    return database
+      .prepare(
+        `UPDATE budget_categories SET
+           name = CASE WHEN ? THEN ? ELSE name END,
+           is_income = CASE WHEN ? THEN ? ELSE is_income END,
+           category_group_id = CASE WHEN ? THEN ? ELSE category_group_id END,
+           sort_order = CASE WHEN ? THEN ? ELSE sort_order END,
+           tombstone = CASE WHEN ? THEN ? ELSE tombstone END,
+           hidden = CASE WHEN ? THEN ? ELSE hidden END,
+           goal_def = CASE WHEN ? THEN ? ELSE goal_def END,
+           cleanup_def = CASE WHEN ? THEN ? ELSE cleanup_def END,
+           template_settings = CASE WHEN ? THEN ? ELSE template_settings END
+         WHERE id = ?`,
+      )
+      .bind(...values, source.id);
+  }
+  const keys = [
+    'name',
+    'transferAccountId',
+    'favorite',
+    'learnCategories',
+    'tombstone',
+    'category',
+  ] as const;
+  if (keys.every(key => source[key] === undefined)) {
     throw new Error('Entity update cannot be empty');
   }
+  const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
   return database
     .prepare(
-      `UPDATE ${entityTableName(table)} SET ${assignments.join(', ')} WHERE id = ?`,
+      `UPDATE budget_payees SET
+         name = CASE WHEN ? THEN ? ELSE name END,
+         transfer_acct = CASE WHEN ? THEN ? ELSE transfer_acct END,
+         favorite = CASE WHEN ? THEN ? ELSE favorite END,
+         learn_categories = CASE WHEN ? THEN ? ELSE learn_categories END,
+         tombstone = CASE WHEN ? THEN ? ELSE tombstone END,
+         category = CASE WHEN ? THEN ? ELSE category END
+       WHERE id = ?`,
     )
     .bind(...values, source.id);
-}
-
-function entityValue(
-  value: string | number | boolean | null | undefined,
-): string | number | null | undefined {
-  return typeof value === 'boolean' ? undefined : value;
 }
 
 function entityTableName(table: EntityTable): EntityTableName {
@@ -2372,15 +2482,17 @@ function importStatement(
       )
       .bind(importId, sourceTable, recordKey(record), JSON.stringify(record));
   }
-  const columns = ['import_id', ...columnsForTable(table)];
 
   if (table.endsWith('accounts')) {
     const account = row as BudgetAccountImport;
     return database
       .prepare(
-        `INSERT OR REPLACE INTO ${table} (
-           ${columns.join(', ')}
-         ) VALUES (${placeholders(columns.length)})`,
+        `INSERT OR REPLACE INTO budget_import_accounts (
+           import_id, id, name, account_id, balance_current, balance_available,
+           balance_limit, mask, official_name, type, subtype, bank, sort_order,
+           offbudget, closed, tombstone, account_sync_source, last_reconciled,
+           last_sync, bank_sync_status, account_group_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         importId,
@@ -2411,8 +2523,9 @@ function importStatement(
     const group = row as BudgetCategoryGroupImport;
     return database
       .prepare(
-        `INSERT OR REPLACE INTO ${table}
-         (${columns.join(', ')}) VALUES (${placeholders(columns.length)})`,
+        `INSERT OR REPLACE INTO budget_import_category_groups
+         (import_id, id, name, is_income, sort_order, tombstone, hidden)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         importId,
@@ -2429,8 +2542,10 @@ function importStatement(
     const category = row as BudgetCategoryImport;
     return database
       .prepare(
-        `INSERT OR REPLACE INTO ${table}
-         (${columns.join(', ')}) VALUES (${placeholders(columns.length)})`,
+        `INSERT OR REPLACE INTO budget_import_categories
+         (import_id, id, name, is_income, category_group_id, sort_order,
+          tombstone, hidden, goal_def, cleanup_def, template_settings)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         importId,
@@ -2451,8 +2566,10 @@ function importStatement(
     const payee = row as BudgetPayeeImport;
     return database
       .prepare(
-        `INSERT OR REPLACE INTO ${table}
-         (${columns.join(', ')}) VALUES (${placeholders(columns.length)})`,
+        `INSERT OR REPLACE INTO budget_import_payees
+         (import_id, id, name, transfer_acct, favorite, learn_categories,
+          tombstone, category)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         importId,
@@ -2469,9 +2586,13 @@ function importStatement(
   const transaction = row as BudgetTransactionImport;
   return database
     .prepare(
-      `INSERT OR REPLACE INTO ${table} (
-         ${columns.join(', ')}
-       ) VALUES (${placeholders(columns.length)})`,
+      `INSERT OR REPLACE INTO budget_import_transactions (
+         import_id, id, account_id, payee_id, category_id, amount, description,
+         notes, date, financial_id, type, location, error, imported_description,
+         starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
+         tombstone, parent_id, cleared, pending, reconciled, schedule,
+         raw_synced_data
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       importId,
@@ -2507,12 +2628,15 @@ function transactionStatement(
   database: D1Database,
   transaction: BudgetTransactionImport,
 ): D1PreparedStatement {
-  const columns = columnsForTable('transactions');
   return database
     .prepare(
       `INSERT OR REPLACE INTO budget_transactions (
-         ${columns.join(', ')}
-       ) VALUES (${placeholders(columns.length)})`,
+         id, account_id, payee_id, category_id, amount, description, notes,
+         date, financial_id, type, location, error, imported_description,
+         starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
+         tombstone, parent_id, cleared, pending, reconciled, schedule,
+         raw_synced_data
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       transaction.id,
@@ -2547,59 +2671,83 @@ function transactionUpdateStatement(
   database: D1Database,
   transaction: TransactionUpdate,
 ): D1PreparedStatement {
-  const assignments: string[] = [];
-  const values: (string | number | null)[] = [];
-  addUpdate(assignments, values, 'account_id', transaction.accountId);
-  addUpdate(assignments, values, 'payee_id', transaction.payeeId);
-  addUpdate(assignments, values, 'category_id', transaction.categoryId);
-  addUpdate(assignments, values, 'amount', transaction.amount);
-  addUpdate(assignments, values, 'description', transaction.description);
-  addUpdate(assignments, values, 'notes', transaction.notes);
-  addUpdate(assignments, values, 'date', transaction.date);
-  addUpdate(assignments, values, 'parent_id', transaction.parentId);
-  addUpdate(assignments, values, 'sort_order', transaction.sortOrder);
-  addUpdate(
-    assignments,
-    values,
-    'cleared',
-    transaction.cleared === undefined ? undefined : transaction.cleared ? 1 : 0,
-  );
-  addUpdate(
-    assignments,
-    values,
-    'pending',
-    transaction.pending === undefined ? undefined : transaction.pending ? 1 : 0,
-  );
-  addUpdate(
-    assignments,
-    values,
-    'reconciled',
-    transaction.reconciled === undefined
-      ? undefined
-      : transaction.reconciled
-        ? 1
-        : 0,
-  );
-  addUpdate(assignments, values, 'schedule', transaction.schedule);
-  addUpdate(assignments, values, 'raw_synced_data', transaction.rawSyncedData);
-  addUpdate(
-    assignments,
-    values,
-    'tombstone',
-    transaction.tombstone === undefined
-      ? undefined
-      : transaction.tombstone
-        ? 1
-        : 0,
-  );
-  if (assignments.length === 0) {
+  const fields = [
+    ['accountId', transaction.accountId],
+    ['payeeId', transaction.payeeId],
+    ['categoryId', transaction.categoryId],
+    ['amount', transaction.amount],
+    ['description', transaction.description],
+    ['notes', transaction.notes],
+    ['date', transaction.date],
+    ['parentId', transaction.parentId],
+    ['sortOrder', transaction.sortOrder],
+    [
+      'cleared',
+      transaction.cleared === undefined
+        ? undefined
+        : transaction.cleared
+          ? 1
+          : 0,
+    ],
+    [
+      'pending',
+      transaction.pending === undefined
+        ? undefined
+        : transaction.pending
+          ? 1
+          : 0,
+    ],
+    [
+      'reconciled',
+      transaction.reconciled === undefined
+        ? undefined
+        : transaction.reconciled
+          ? 1
+          : 0,
+    ],
+    ['schedule', transaction.schedule],
+    ['rawSyncedData', transaction.rawSyncedData],
+    [
+      'tombstone',
+      transaction.tombstone === undefined
+        ? undefined
+        : transaction.tombstone
+          ? 1
+          : 0,
+    ],
+  ] as const;
+  if (fields.every(([, value]) => value === undefined)) {
     throw new Error('Transaction update cannot be empty');
   }
+  const values: (string | number | null)[] = [];
+  for (const [, value] of fields) {
+    values.push(
+      value === undefined ? 0 : 1,
+      value === undefined ? null : value,
+    );
+  }
+  values.push(transaction.id);
   return database
     .prepare(
-      `UPDATE budget_transactions SET ${assignments.join(', ')} WHERE id = ?`,
+      `UPDATE budget_transactions SET
+         account_id = CASE WHEN ? THEN ? ELSE account_id END,
+         payee_id = CASE WHEN ? THEN ? ELSE payee_id END,
+         category_id = CASE WHEN ? THEN ? ELSE category_id END,
+         amount = CASE WHEN ? THEN ? ELSE amount END,
+         description = CASE WHEN ? THEN ? ELSE description END,
+         notes = CASE WHEN ? THEN ? ELSE notes END,
+         date = CASE WHEN ? THEN ? ELSE date END,
+         parent_id = CASE WHEN ? THEN ? ELSE parent_id END,
+         sort_order = CASE WHEN ? THEN ? ELSE sort_order END,
+         cleared = CASE WHEN ? THEN ? ELSE cleared END,
+         pending = CASE WHEN ? THEN ? ELSE pending END,
+         reconciled = CASE WHEN ? THEN ? ELSE reconciled END,
+         schedule = CASE WHEN ? THEN ? ELSE schedule END,
+         raw_synced_data = CASE WHEN ? THEN ? ELSE raw_synced_data END,
+         tombstone = CASE WHEN ? THEN ? ELSE tombstone END
+       WHERE id = ?`,
     )
-    .bind(...values, transaction.id);
+    .bind(...values);
 }
 
 function stagingTableFor(table: BudgetImportTable): string {
@@ -2635,104 +2783,6 @@ function recordKey(row: BudgetRecord): string {
     }
   }
   return JSON.stringify(row, Object.keys(row).sort());
-}
-
-function placeholders(count: number): string {
-  return Array.from({ length: count }, () => '?').join(', ');
-}
-
-function columnsForTable(table: string): string[] {
-  if (table.endsWith('accounts')) {
-    return [
-      'id',
-      'name',
-      'account_id',
-      'balance_current',
-      'balance_available',
-      'balance_limit',
-      'mask',
-      'official_name',
-      'type',
-      'subtype',
-      'bank',
-      'sort_order',
-      'offbudget',
-      'closed',
-      'tombstone',
-      'account_sync_source',
-      'last_reconciled',
-      'last_sync',
-      'bank_sync_status',
-      'account_group_id',
-    ];
-  }
-  if (table.endsWith('category_groups')) {
-    return ['id', 'name', 'is_income', 'sort_order', 'tombstone', 'hidden'];
-  }
-  if (table.endsWith('categories')) {
-    return [
-      'id',
-      'name',
-      'is_income',
-      'category_group_id',
-      'sort_order',
-      'tombstone',
-      'hidden',
-      'goal_def',
-      'cleanup_def',
-      'template_settings',
-    ];
-  }
-  if (table.endsWith('payees')) {
-    return [
-      'id',
-      'name',
-      'transfer_acct',
-      'favorite',
-      'learn_categories',
-      'tombstone',
-      'category',
-    ];
-  }
-  return [
-    'id',
-    'account_id',
-    'payee_id',
-    'category_id',
-    'amount',
-    'description',
-    'notes',
-    'date',
-    'financial_id',
-    'type',
-    'location',
-    'error',
-    'imported_description',
-    'starting_balance_flag',
-    'transferred_id',
-    'sort_order',
-    'is_parent',
-    'is_child',
-    'tombstone',
-    'parent_id',
-    'cleared',
-    'pending',
-    'reconciled',
-    'schedule',
-    'raw_synced_data',
-  ];
-}
-
-function addUpdate(
-  assignments: string[],
-  values: (string | number | null)[],
-  column: string,
-  value: string | number | null | undefined,
-): void {
-  if (value !== undefined) {
-    assignments.push(`${column} = ?`);
-    values.push(value);
-  }
 }
 
 function validatePatch(patch: TransactionPatch): void {

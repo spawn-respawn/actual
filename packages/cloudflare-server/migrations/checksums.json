@@ -14,5 +14,6 @@
   "0013_restore_imported_payees.sql": "aa8ce3fb058b8f540b574c289c8a3fde778cf4938f95bfd66e2d8108ca3669d2",
   "0014_budget_sync_receipts.sql": "f9ce9c020f26cde916af448ffd85ddfaf1281de0dfdb41e1eb0b17ef21080464",
   "0015_import_content_hashes.sql": "b85f363cd189a8e6a5b96a2bad7cbe65af2f8448440d861ec2ad8bd9d36b7033",
-  "0016_auth_rate_limits.sql": "28265883b65b2c32c1a871d6fcd0ca4eab4d566951fcfaf00cc4ce359ea23d51"
+  "0016_auth_rate_limits.sql": "28265883b65b2c32c1a871d6fcd0ca4eab4d566951fcfaf00cc4ce359ea23d51",
+  "0017_budget_snapshots.sql": "30b3bddcf83a7684990bbbc25b094d078193cf17c21c45064eb754a2f6b6deec"
 }

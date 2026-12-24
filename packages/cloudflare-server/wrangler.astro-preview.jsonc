@@ -23,4 +23,8 @@
       "migrations_dir": "migrations",
     },
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "SYNC_GROUPS", "class_name": "SyncGroup" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncGroup"] }],
 }

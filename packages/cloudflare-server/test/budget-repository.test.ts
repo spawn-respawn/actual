@@ -127,6 +127,21 @@ describe('D1BudgetRepository', () => {
        )`,
     ).run();
     await workerEnv.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+         key TEXT PRIMARY KEY, window_start INTEGER NOT NULL,
+         attempts INTEGER NOT NULL CHECK (attempts >= 0)
+       )`,
+    ).run();
+    await workerEnv.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS budget_snapshots (
+         id TEXT PRIMARY KEY, file_id TEXT NOT NULL DEFAULT 'hosted-budget',
+         key TEXT NOT NULL UNIQUE, checksum TEXT NOT NULL,
+         revision INTEGER NOT NULL,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+       )`,
+    ).run();
+
+    await workerEnv.DB.prepare(
       `INSERT OR IGNORE INTO budget_revisions (id, revision)
        VALUES ('hosted-budget', 0)`,
     ).run();
@@ -140,6 +155,8 @@ describe('D1BudgetRepository', () => {
       workerEnv.DB.prepare('DELETE FROM budget_category_groups'),
       workerEnv.DB.prepare('DELETE FROM budget_accounts'),
       workerEnv.DB.prepare('DELETE FROM budget_records'),
+      workerEnv.DB.prepare('DELETE FROM budget_snapshots'),
+      workerEnv.DB.prepare('DELETE FROM auth_rate_limits'),
       workerEnv.DB.prepare(
         "UPDATE budget_revisions SET revision = 0 WHERE id = 'hosted-budget'",
       ),
