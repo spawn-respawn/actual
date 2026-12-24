@@ -95,6 +95,7 @@ const publicDir = path.resolve(__dirname, 'public');
 const publicDataDir = path.resolve(publicDir, 'data');
 const publicKcabDir = path.resolve(publicDir, 'kcab');
 const buildStatsDir = path.resolve(__dirname, 'build-stats');
+const buildStats = process.env.ACTUAL_BUILD_STATS === '1';
 const pluginsServiceDistDir = path.resolve(
   __dirname,
   '../plugins-service/dist',
@@ -208,6 +209,7 @@ const lootCoreBackend = (): Plugin => ({
     });
   },
   async closeBundle() {
+    if (!buildStats) return;
     await mkdir(buildStatsDir, { recursive: true });
     try {
       await rename(
@@ -420,10 +422,14 @@ export default defineConfig(
           // n.b. Must be a string to ensure plugin resolution order. See https://github.com/actualbudget/actual/pull/5853
           presets: [reactCompilerPreset()],
         }),
-        visualizer({
-          template: 'raw-data',
-          filename: 'build-stats/web-stats.json',
-        }),
+        ...(buildStats
+          ? [
+              visualizer({
+                template: 'raw-data',
+                filename: 'build-stats/web-stats.json',
+              }),
+            ]
+          : []),
         !!env.HTTPS && basicSsl(),
       ],
       test: {

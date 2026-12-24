@@ -1,4 +1,11 @@
-import { access, appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises';
+import {
+  access,
+  appendFile,
+  copyFile,
+  mkdtemp,
+  readdir,
+  rm,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +55,26 @@ if (serveSpaBuild) {
   }
 }
 
+async function removeSourceMaps(directory) {
+  let entries;
+  try {
+    entries = await readdir(directory, {
+      recursive: true,
+      withFileTypes: true,
+    });
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  await Promise.all(
+    entries
+      .filter(entry => entry.isFile() && entry.name.endsWith('.map'))
+      .map(entry =>
+        rm(join(entry.parentPath ?? entry.path, entry.name), { force: true }),
+      ),
+  );
+}
+
 let devCacheDir;
 
 const isolateDevCache = {
@@ -95,6 +122,10 @@ export default defineConfig({
                     '\n/sw.js\n  Cache-Control: no-store\n',
                   );
                 }
+                await Promise.all([
+                  removeSourceMaps(fileURLToPath(dir)),
+                  removeSourceMaps(fileURLToPath(new URL('../server/', dir))),
+                ]);
               },
             },
           },

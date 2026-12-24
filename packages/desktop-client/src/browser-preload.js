@@ -5,7 +5,6 @@ import { registerSW } from 'virtual:pwa-register';
 // oxlint-disable-next-line typescript-paths/absolute-parent-import
 import packageJson from '../package.json';
 
-import { createAstroBudgetConnection } from './astro/astro-budget-connection';
 import { isAstroBudget } from './astro/astro-budget-mode';
 import { syncMutation } from './cloudflare-import';
 import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
@@ -45,7 +44,9 @@ const isOpenIdCallback = window.location.pathname
 // the desktop-specific inputs: the worker asset URL, a SharedWorker factory,
 // and the init payload.
 const worker = isAstroBudget
-  ? createAstroBudgetConnection()
+  ? import('./astro/astro-budget-connection').then(
+      ({ createAstroBudgetConnection }) => createAstroBudgetConnection(),
+    )
   : startBrowserBackend({
       backendWorkerUrl,
       initPayload: {

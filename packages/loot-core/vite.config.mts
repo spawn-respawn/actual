@@ -8,6 +8,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const isDev = mode === 'development';
+  const buildStats = process.env.ACTUAL_BUILD_STATS === '1';
   // Dev watch builds must not overwrite a concurrent production build.
   const outDir = path.resolve(
     __dirname,
@@ -91,7 +92,14 @@ export default defineConfig(({ mode }) => {
           global: true,
         },
       }),
-      visualizer({ template: 'raw-data', filename: `${outDir}/stats.json` }),
+      ...(buildStats
+        ? [
+            visualizer({
+              template: 'raw-data',
+              filename: `${outDir}/stats.json`,
+            }),
+          ]
+        : []),
     ],
     optimizeDeps: {
       include: [
