@@ -417,3 +417,100 @@ test('starts the hosted tour, renames the budget, switches files, and exports a 
   expect(Array.isArray(snapshot.categories)).toBe(true);
   expect(typeof snapshot.revision).toBe('number');
 });
+
+test('shows server settings and supports hosted command bar and navigation shortcuts', async ({
+  page,
+  request,
+}) => {
+  skipWithoutPreview();
+  await signIn(page, '/d1/settings');
+  await expect(page.getByTestId('settings')).toContainText(
+    'Server version: v99.9.9',
+  );
+
+  await page.keyboard.press('ControlOrMeta+k');
+  const commandBar = page.getByRole('combobox', { name: 'Command Bar' });
+  await expect(commandBar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(commandBar).toHaveCount(0);
+
+  await page.goto('/d1/reports');
+  await expect(page.getByTestId('reports-page')).toBeVisible();
+  await page.evaluate(() => {
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '1',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(page).toHaveURL(/\/d1\/budget$/);
+
+  const suffix = randomUUID().slice(0, 8);
+  const groupResponse = await request.post('/api/budget/categories', {
+    headers,
+    data: {
+      entity: 'group',
+      operation: 'create',
+      name: `Sorted group ${suffix}`,
+    },
+  });
+  expect(groupResponse.status()).toBe(201);
+  const groupId = (await groupResponse.json()).id as string;
+  const categoryIds: string[] = [];
+  for (const name of [
+    `Zebra ${suffix}`,
+    `Alpha ${suffix}`,
+    `Mango ${suffix}`,
+  ]) {
+    const created = await request.post('/api/budget/categories', {
+      headers,
+      data: {
+        entity: 'category',
+        operation: 'create',
+        name,
+        groupId,
+      },
+    });
+    expect(created.status()).toBe(201);
+    categoryIds.push((await created.json()).id as string);
+  }
+  const sorted = await request.post('/api/budget/categories', {
+    headers,
+    data: { action: 'sort', groupId, direction: 'asc' },
+  });
+  expect(sorted.status()).toBe(204);
+  const categoriesResponse = await request.get('/api/budget/categories', {
+    headers,
+  });
+  const categories = (await categoriesResponse.json()) as {
+    groups: Array<{
+      id: string;
+      categories: Array<{ id: string; name: string }>;
+    }>;
+  };
+  expect(
+    categories.groups
+      .find(group => group.id === groupId)
+      ?.categories.map(category => category.name),
+  ).toEqual([`Alpha ${suffix}`, `Mango ${suffix}`, `Zebra ${suffix}`]);
+
+  const target = categoryIds[0];
+  const before = await request.post('/api/budget/categories', {
+    headers,
+    data: { action: 'must-transfer', id: target },
+  });
+  expect((await before.json()).data).toBe(false);
+  const allocated = await request.put('/api/budget/allocation', {
+    headers,
+    data: { month: '2027-01', category: target, amount: 100, mode: 'envelope' },
+  });
+  expect(allocated.status(), await allocated.text()).toBe(200);
+  const after = await request.post('/api/budget/categories', {
+    headers,
+    data: { action: 'must-transfer', id: target },
+  });
+  expect((await after.json()).data).toBe(true);
+});

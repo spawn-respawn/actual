@@ -46,7 +46,7 @@ after the behavior is implemented and covered by tests.
 - [x] Replace physical deletes with Actual-compatible tombstones.
 - [x] Preserve payee mappings, merge behavior, and transfer-payee protections.
 - [x] Match category and category-group deletion behavior, including transfer IDs.
-- [ ] Match account close behavior, including balance transfers, bank-sync unlinking, and cleanup.
+- [x] Match account close behavior, including balance transfers, bank-sync unlinking, and cleanup.
 - [x] Match account, category, and group ordering semantics for scoped collections.
 - [x] Add existence, ownership, relationship, and field validation for every mutation.
 - [x] Forward all persisted mutation types from the browser bridge, not only accounts, categories, groups, payees, and transactions.

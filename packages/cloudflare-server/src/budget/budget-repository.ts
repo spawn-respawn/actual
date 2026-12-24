@@ -2231,14 +2231,23 @@ async function addAccountCloseStatements(
 ): Promise<void> {
   const stats = await database
     .prepare(
-      `SELECT COUNT(*) AS count,
-         COALESCE(SUM(CASE WHEN is_child = 0 AND pending = 0 THEN amount ELSE 0 END), 0) AS balance
-       FROM budget_transactions WHERE account_id = ? AND tombstone = 0`,
+      `SELECT a.closed AS closed,
+         (SELECT COUNT(*) FROM budget_transactions
+          WHERE account_id = a.id AND tombstone = 0) AS count,
+         (SELECT COALESCE(SUM(CASE WHEN is_child = 0 AND pending = 0 THEN amount ELSE 0 END), 0)
+          FROM budget_transactions
+          WHERE account_id = a.id AND tombstone = 0) AS balance
+       FROM budget_accounts a
+       WHERE a.id = ? AND a.tombstone = 0`,
     )
     .bind(close.id)
-    .first<{ count: number; balance: number }>();
-  const count = stats?.count ?? 0;
-  const accountBalance = stats?.balance ?? 0;
+    .first<{ closed: number; count: number; balance: number }>();
+  if (!stats || stats.closed === 1) {
+    // Closing is idempotent in the legacy server.
+    return;
+  }
+  const count = stats.count;
+  const accountBalance = stats.balance;
 
   if (close.forced) {
     statements.push(
@@ -2286,6 +2295,11 @@ async function addAccountCloseStatements(
              balance_available = NULL, balance_limit = NULL,
              account_sync_source = NULL, bank_sync_status = NULL
            WHERE id = ?`,
+        )
+        .bind(close.id),
+      database
+        .prepare(
+          'UPDATE budget_payees SET tombstone = 1 WHERE transfer_acct = ?',
         )
         .bind(close.id),
     );

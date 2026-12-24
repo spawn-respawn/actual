@@ -12,6 +12,7 @@ import * as Platform from '@actual-app/core/shared/platform';
 import type { Handlers } from '@actual-app/core/types/handlers';
 import { t } from 'i18next';
 
+import { isAstroBudget } from '#astro-budget-mode';
 import { useOnVisible } from '#hooks/useOnVisible';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
@@ -104,12 +105,13 @@ export function ServerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     async function run() {
+      if (isAstroBudget) setVersion(await getServerVersion());
       const serverURL = await send('get-server-url');
       if (!serverURL) {
         return;
       }
       setServerURL(serverURL);
-      setVersion(await getServerVersion());
+      if (!isAstroBudget) setVersion(await getServerVersion());
     }
     void run();
   }, []);

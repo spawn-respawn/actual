@@ -3,6 +3,10 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import {
+  isCategoryTransferRequired,
+  sortBudgetCategories,
+} from '../src/budget/budget-categories';
 import { generateD1Forecast } from '../src/budget/forecast';
 import {
   mergeRegisterTransactions,
@@ -160,9 +164,9 @@ describe('hosted report and register parity', () => {
     expect(original?.added).toHaveLength(1);
     expect(
       await DB.prepare(
-        "SELECT name FROM budget_payees WHERE name = 'grocery store' COLLATE NOCASE",
+        "SELECT name FROM budget_payees WHERE name = 'grocery store'",
       ).first(),
-    ).toBeTruthy();
+    ).toEqual({ name: 'grocery store' });
   });
 
   it('reorders and merges registered transactions atomically', async () => {
@@ -191,5 +195,65 @@ describe('hosted report and register parity', () => {
       { id: 'a', notes: 'A' },
       { id: 'c', notes: 'C' },
     ]);
+  });
+
+  it('detects categories that need a transfer and sorts only one group', async () => {
+    expect(await isCategoryTransferRequired(DB, 'food')).toBe(false);
+    await DB.batch([
+      DB.prepare(
+        `INSERT INTO budget_categories
+         (id, name, category_group_id, is_income, sort_order, tombstone)
+         VALUES ('restaurants', 'Restaurants', 'expenses', 0, 1, 0),
+                ('groceries', 'Groceries', 'expenses', 0, 2, 0),
+                ('doctor', 'Doctor', 'expenses', 0, 3, 0),
+                ('old-food', 'Old Food', 'expenses', 0, 4, 1)`,
+      ),
+      DB.prepare(
+        `INSERT INTO budget_records (table_name, record_key, row_json)
+         VALUES ('zero_budgets', '202601-food',
+                 '{"month":202601,"category":"food","amount":100,"carryover":0}')`,
+      ),
+      DB.prepare(
+        `INSERT INTO budget_records (table_name, record_key, row_json)
+         VALUES ('category_mapping', 'old-food',
+                 '{"id":"old-food","transferId":"food"}')`,
+      ),
+      DB.prepare(
+        `INSERT INTO budget_transactions (id, account_id, category_id, amount)
+         VALUES ('aliased-food', 'bank', 'old-food', -100)`,
+      ),
+    ]);
+    expect(await isCategoryTransferRequired(DB, 'food')).toBe(true);
+
+    expect(await sortBudgetCategories(DB, 'expenses', 'asc')).toBe(true);
+    await expect(
+      DB.prepare(
+        `SELECT id FROM budget_categories
+         WHERE category_group_id = 'expenses' AND tombstone = 0
+         ORDER BY sort_order, id`,
+      ).all<{ id: string }>(),
+    ).resolves.toMatchObject({
+      results: [
+        { id: 'doctor' },
+        { id: 'food' },
+        { id: 'groceries' },
+        { id: 'restaurants' },
+      ],
+    });
+    expect(await sortBudgetCategories(DB, 'expenses', 'desc')).toBe(true);
+    await expect(
+      DB.prepare(
+        `SELECT id FROM budget_categories
+         WHERE category_group_id = 'expenses' AND tombstone = 0
+         ORDER BY sort_order, id`,
+      ).all<{ id: string }>(),
+    ).resolves.toMatchObject({
+      results: [
+        { id: 'restaurants' },
+        { id: 'groceries' },
+        { id: 'food' },
+        { id: 'doctor' },
+      ],
+    });
   });
 });

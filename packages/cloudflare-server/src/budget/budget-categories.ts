@@ -112,6 +112,75 @@ export async function readBudgetCategories(db: D1Database) {
   }));
 }
 
+export type CategorySortDirection = 'asc' | 'desc';
+
+export async function isCategoryTransferRequired(
+  db: D1Database,
+  id: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT
+         EXISTS (
+           SELECT 1 FROM budget_transactions t
+           WHERE t.tombstone = 0 AND (
+             t.category_id = ?1 OR t.category_id IN (
+               SELECT record_key FROM budget_records
+               WHERE table_name = 'category_mapping'
+                 AND json_extract(row_json, '$.transferId') = ?1
+             )
+           )
+         ) AS hasTransactions,
+         EXISTS (
+           SELECT 1 FROM budget_records r
+           WHERE r.table_name IN ('zero_budgets', 'reflect_budgets')
+             AND json_extract(r.row_json, '$.category') = ?1
+             AND COALESCE(json_extract(r.row_json, '$.amount'), 0) != 0
+         ) AS hasAllocations`,
+    )
+    .bind(id)
+    .first<{ hasTransactions: number; hasAllocations: number }>();
+  return Boolean(row?.hasTransactions || row?.hasAllocations);
+}
+
+export async function sortBudgetCategories(
+  db: D1Database,
+  groupId: string,
+  direction: CategorySortDirection,
+): Promise<boolean> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, name FROM budget_categories
+       WHERE category_group_id = ? AND tombstone = 0
+       ORDER BY sort_order, id`,
+    )
+    .bind(groupId)
+    .all<{ id: string; name: string }>();
+  if (results.length === 0) {
+    // Match the legacy action: sorting a missing or empty group is a no-op.
+    return true;
+  }
+  const sorted = [...results].sort((a, b) =>
+    direction === 'asc'
+      ? a.name.localeCompare(b.name)
+      : b.name.localeCompare(a.name),
+  );
+  await db.batch([
+    ...sorted.map((category, index) =>
+      db
+        .prepare(
+          `UPDATE budget_categories SET sort_order = ?1
+           WHERE id = ?2 AND category_group_id = ?3 AND tombstone = 0`,
+        )
+        .bind(index, category.id, groupId),
+    ),
+    db.prepare(
+      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND changes() > 0",
+    ),
+  ]);
+  return true;
+}
+
 export async function changeBudgetCategory(
   db: D1Database,
   change: CategoryChange,

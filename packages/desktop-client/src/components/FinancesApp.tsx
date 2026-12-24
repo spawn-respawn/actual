@@ -212,7 +212,7 @@ export function FinancesApp() {
         <RouterBehaviors />
         <ContextMenu />
         <GlobalKeys />
-        {!isAstroBudget && <CommandBar />}
+        <CommandBar />
         <TourAutoOffer />
         <Tour />
         <View

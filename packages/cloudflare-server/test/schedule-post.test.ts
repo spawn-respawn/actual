@@ -9,6 +9,7 @@ import {
   saveSchedule,
   skipScheduleOccurrence,
 } from '../src/budget/schedule-post';
+import { planScheduledSplits } from '../src/budget/schedule-splits';
 import type { Env as WorkerEnv } from '../src/index';
 
 const DB = (env as unknown as WorkerEnv).DB;
@@ -158,6 +159,62 @@ describe('D1 schedules', () => {
         .bind(id)
         .all();
     expect(children.results).toEqual([{ amount: -1000 }, { amount: -500 }]);
+  });
+
+  it('posts fixed-percent and remainder splits with rounding', () => {
+    expect(
+      planScheduledSplits(
+        [
+          { op: 'link-schedule', value: 'schedule-1' },
+          {
+            op: 'set-split-amount',
+            value: -300,
+            options: { method: 'fixed-amount', splitIndex: 1 },
+          },
+          {
+            op: 'set-split-amount',
+            value: 50,
+            options: { method: 'fixed-percent', splitIndex: 2 },
+          },
+          {
+            op: 'set-split-amount',
+            options: { method: 'remainder', splitIndex: 3 },
+          },
+        ],
+        'schedule-1',
+        -1500,
+      )?.map(split => split.amount),
+    ).toEqual([-300, -600, -600]);
+    expect(
+      planScheduledSplits(
+        [1, 2, 3].map(splitIndex => ({
+          op: 'set-split-amount',
+          options: { method: 'remainder', splitIndex },
+        })),
+        'schedule-1',
+        -100,
+      )?.map(split => split.amount),
+    ).toEqual([-33, -33, -34]);
+    expect(
+      planScheduledSplits(
+        [
+          {
+            op: 'set-split-amount',
+            options: {
+              method: 'formula',
+              formula: '=-1000',
+              splitIndex: 1,
+            },
+          },
+          {
+            op: 'set-split-amount',
+            options: { method: 'remainder', splitIndex: 2 },
+          },
+        ],
+        'schedule-1',
+        -1500,
+      ),
+    ).toBeNull();
   });
 
   it('creates and edits a schedule rule in D1', async () => {

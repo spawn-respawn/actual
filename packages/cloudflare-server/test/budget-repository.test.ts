@@ -860,6 +860,129 @@ describe('D1BudgetRepository', () => {
       bank: null,
       account_sync_source: null,
     });
+    await expect(
+      workerEnv.DB.prepare(
+        "SELECT tombstone FROM budget_payees WHERE id = 'transfer-empty'",
+      ).first(),
+    ).resolves.toEqual({ tombstone: 1 });
+  });
+
+  it('ignores closing an already closed account', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_accounts
+         (id, name, offbudget, closed, tombstone)
+         VALUES ('closed-account', 'Closed', 0, 1, 0)`,
+      ),
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_transactions (id, account_id, amount) VALUES ('closed-tx', 'closed-account', 100)",
+      ),
+    ]);
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ accountCloses: [{ id: 'closed-account' }] }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare(
+        "SELECT COUNT(*) AS count FROM budget_transactions WHERE account_id = 'closed-account'",
+      ).first(),
+    ).resolves.toEqual({ count: 1 });
+    await expect(
+      workerEnv.DB.prepare(
+        "SELECT closed, tombstone FROM budget_accounts WHERE id = 'closed-account'",
+      ).first(),
+    ).resolves.toEqual({ closed: 1, tombstone: 0 });
+  });
+
+  it('force-closes an account, its transfers, and its transfer payee', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_accounts
+         (id, name, account_id, bank, account_sync_source)
+         VALUES ('forced-source', 'Forced', 'external', 'bank-1', 'goCardless'),
+                ('forced-target', 'Target', NULL, NULL, NULL)`,
+      ),
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_payees (id, name, transfer_acct)
+         VALUES ('forced-source-payee', '', 'forced-source'),
+                ('forced-target-payee', '', 'forced-target')`,
+      ),
+      workerEnv.DB.prepare(
+        `INSERT INTO budget_transactions
+         (id, account_id, payee_id, amount, transferred_id, cleared)
+         VALUES ('source-tx', 'forced-source', 'forced-target-payee', -250,
+                 'target-tx', 0),
+                ('target-tx', 'forced-target', 'forced-source-payee', 250,
+                 'source-tx', 0)`,
+      ),
+    ]);
+
+    const response = await SELF.fetch(
+      'https://example.com/budget/entities/batch',
+      {
+        method: 'POST',
+        headers: {
+          'X-ACTUAL-TOKEN': token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          accountCloses: [{ id: 'forced-source', forced: true }],
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT closed, tombstone, account_id, bank, account_sync_source
+         FROM budget_accounts WHERE id = 'forced-source'`,
+      ).first(),
+    ).resolves.toEqual({
+      closed: 1,
+      tombstone: 1,
+      account_id: null,
+      bank: null,
+      account_sync_source: null,
+    });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT id, tombstone FROM budget_transactions
+         WHERE id IN ('source-tx', 'target-tx') ORDER BY id`,
+      ).all(),
+    ).resolves.toMatchObject({
+      results: [
+        { id: 'source-tx', tombstone: 1 },
+        { id: 'target-tx', tombstone: 0 },
+      ],
+    });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT payee_id, transferred_id FROM budget_transactions
+         WHERE id = 'target-tx'`,
+      ).first(),
+    ).resolves.toEqual({ payee_id: null, transferred_id: null });
+    await expect(
+      workerEnv.DB.prepare(
+        `SELECT id, tombstone FROM budget_payees
+         WHERE id IN ('forced-source-payee', 'forced-target-payee')
+         ORDER BY id`,
+      ).all(),
+    ).resolves.toMatchObject({
+      results: [
+        { id: 'forced-source-payee', tombstone: 1 },
+        { id: 'forced-target-payee', tombstone: 0 },
+      ],
+    });
   });
 
   it('reorders only the matching account collection', async () => {

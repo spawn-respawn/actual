@@ -10,47 +10,51 @@ export function GlobalKeys() {
   const navigate = useNavigate();
   useEffect(() => {
     const handleKeys = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
       if (
         isAstroBudget &&
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.defaultPrevented &&
-        !e.repeat
+        !e.repeat &&
+        (key === 'z' || (key === 'y' && e.ctrlKey))
       ) {
         const editing =
           e.target instanceof HTMLElement &&
           e.target.closest(
             'input, textarea, [contenteditable]:not([contenteditable="false"])',
           );
-        const key = e.key.toLowerCase();
-        if (!editing && (key === 'z' || (key === 'y' && e.ctrlKey))) {
+        if (!editing) {
           e.preventDefault();
           if (key === 'y' || e.shiftKey) redo();
           else undo();
         }
         return;
       }
-      if (Platform.isBrowser) {
+      if (Platform.isBrowser && !isAstroBudget) {
         return;
       }
 
-      if (e.metaKey) {
+      if (e.metaKey || (isAstroBudget && e.ctrlKey)) {
+        let path: string | null = null;
         switch (e.key) {
           case '1':
-            void navigate('/budget');
+            path = '/budget';
             break;
           case '2':
-            void navigate('/reports');
+            path = '/reports';
             break;
           case '3':
-            void navigate('/accounts');
+            path = '/accounts';
             break;
           case ',':
-            if (Platform.OS === 'mac') {
-              void navigate('/settings');
-            }
+            path = '/settings';
             break;
           default:
+        }
+        if (path) {
+          if (isAstroBudget) e.preventDefault();
+          void navigate(path);
         }
       }
     };

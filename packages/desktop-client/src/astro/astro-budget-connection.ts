@@ -1052,6 +1052,37 @@ export function createAstroBudgetConnection() {
           replica => replica.readReplicaAccountProperties(account),
         );
       }
+      case 'must-category-transfer': {
+        if (typeof args.id !== 'string' || !args.id) {
+          throw new Error('Expected a category id');
+        }
+        const response = await budgetRequest('categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'must-transfer', id: args.id }),
+        });
+        const body = (await response.json()) as { data: boolean };
+        return body.data;
+      }
+      case 'categories-sort': {
+        if (
+          typeof args.groupId !== 'string' ||
+          !args.groupId ||
+          (args.direction !== 'asc' && args.direction !== 'desc')
+        ) {
+          throw new Error('Expected a category group and direction');
+        }
+        return write(
+          'categories',
+          'POST',
+          {
+            action: 'sort',
+            groupId: args.groupId,
+            direction: args.direction,
+          },
+          ['categories'],
+        );
+      }
       case 'account-create': {
         if (typeof args.balance !== 'number') {
           throw new Error('Invalid opening balance');
@@ -1441,6 +1472,18 @@ export function createAstroBudgetConnection() {
       case 'get-server-url':
       case 'subscribe-get-user':
         return null;
+      case 'get-server-version': {
+        const response = await fetch('/api/info');
+        if (!response.ok) return { error: 'network-failure' };
+        const info = (await response.json()) as {
+          build?: { version?: unknown };
+        };
+        return typeof info.build?.version === 'string'
+          ? { version: info.build.version }
+          : { error: 'network-failure' };
+      }
+      case 'save-server-prefs':
+        return {};
       case 'load-global-prefs':
         return readPrefs();
       case 'save-global-prefs':

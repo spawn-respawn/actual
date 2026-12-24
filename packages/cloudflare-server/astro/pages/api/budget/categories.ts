@@ -4,8 +4,10 @@ import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
 import {
   changeBudgetCategory,
+  isCategoryTransferRequired,
   parseCategoryChange,
   readBudgetCategories,
+  sortBudgetCategories,
 } from '#server/budget/budget-categories';
 
 function json(body: unknown, status = 200) {
@@ -37,7 +39,37 @@ export const ALL: APIRoute = async context => {
   if (request.method === 'GET') {
     return json({ groups: await readBudgetCategories(DB) });
   }
-  const change = parseCategoryChange(await request.json().catch(() => null));
+  const input: unknown = await request.json().catch(() => null);
+  if (
+    input &&
+    typeof input === 'object' &&
+    'action' in input &&
+    input.action === 'must-transfer'
+  ) {
+    if (!('id' in input) || typeof input.id !== 'string' || !input.id) {
+      return json({ error: 'invalid category id' }, 400);
+    }
+    return json({ data: await isCategoryTransferRequired(DB, input.id) });
+  }
+  if (
+    input &&
+    typeof input === 'object' &&
+    'action' in input &&
+    input.action === 'sort'
+  ) {
+    if (
+      !('groupId' in input) ||
+      typeof input.groupId !== 'string' ||
+      !input.groupId ||
+      !('direction' in input) ||
+      (input.direction !== 'asc' && input.direction !== 'desc')
+    ) {
+      return json({ error: 'invalid category sort' }, 400);
+    }
+    await sortBudgetCategories(DB, input.groupId, input.direction);
+    return new Response(null, { status: 204 });
+  }
+  const change = parseCategoryChange(input);
   if (!change) return json({ error: 'invalid category or group change' }, 400);
   const id = await changeBudgetCategory(DB, change);
   if (!id) {

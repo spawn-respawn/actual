@@ -98,15 +98,15 @@ export async function importRegisterStatement(
   db: D1Database,
   body: Record<string, unknown>,
 ) {
-  const {
-    account,
-    rows,
-    preview,
-    reconcile,
-    reimportDeleted: reimportOverride,
-    defaultCleared: defaultClearedInput,
-    payeeNameNormalization: normalizationInput,
-  } = body;
+  const opts =
+    body.opts && typeof body.opts === 'object' && !Array.isArray(body.opts)
+      ? (body.opts as Record<string, unknown>)
+      : {};
+  const { account, rows, preview, reconcile } = body;
+  const reimportOverride = body.reimportDeleted ?? opts.reimportDeleted;
+  const defaultClearedInput = body.defaultCleared ?? opts.defaultCleared;
+  const normalizationInput =
+    body.payeeNameNormalization ?? opts.payeeNameNormalization;
   if (
     typeof account !== 'string' ||
     !account ||
