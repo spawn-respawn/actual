@@ -339,6 +339,28 @@ are intended for Cloudflare Workers Logs/Observability alerts. Metrics counters 
 per-isolate; use Workers Observability or an Analytics Engine binding for
 cross-isolate dashboards.
 
+## Local sync, files, secrets, and auth migration
+
+The `/sync` API now includes the file metadata and blob routes plus the
+per-sync-group `SyncGroup` Durable Object. Resetting or deleting a file clears
+its Durable Object message/Merkle state. Uploaded files use the R2 `FILES`
+binding when configured, falling back to `SNAPSHOTS`. The browser bridge
+forwards persisted mutation families through `/budget/import/tables/commit`
+instead of rebuilding the whole budget for every command.
+
+Encrypted integration credentials are managed through `/secret` and
+`/secret/:name`. Set `SECRET_ENCRYPTION_KEYS` to a JSON version map of base64
+32-byte AES-GCM keys and `SECRET_KEY_VERSION` to the active version; older
+versions remain readable for rotation. Development without explicit keys
+derives a local-only key from `SINGLE_USER_TOKEN`. Global secrets require an
+admin session; per-file secrets use `X-Actual-File-Id` and require the file
+owner or an admin.
+
+Persisted sessions are the primary `/account` and `/budget` auth path. The
+legacy `SINGLE_USER_TOKEN` fallback remains available for local UI/tests and
+can be removed from an environment with
+`DISABLE_LEGACY_SINGLE_USER_TOKEN=true`.
+
 ## D1 limits
 
 The hosted API enforces D1-safe limits instead of letting oversized writes fail
@@ -419,6 +441,16 @@ npm run rehearse:migration --workspace=@actual-app/cloudflare-server
 
 Pass a source path to rehearse with a different budget database. The script
 uses temporary state directories and removes them when it finishes.
+
+## Local incident response
+
+For local incidents, inspect `/metrics` and structured `http_request` /
+`request_failure` logs using the response `X-Request-Id` to correlate a failing
+request. Stop writes by taking the Worker/Astro process offline or setting
+`CORS_PROXY_ENABLED=false` as appropriate, preserve the affected local D1/R2
+state directories, and restore a verified backup with `restore:d1` into a fresh
+state before restarting. Use `rehearse:migration` to validate the restore path
+and `revoke:sessions` to force fresh sign-in after credential/session issues.
 
 ## Cutover And Rollback
 

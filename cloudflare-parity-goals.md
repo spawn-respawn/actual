@@ -49,45 +49,45 @@ after the behavior is implemented and covered by tests.
 - [ ] Match account close behavior, including balance transfers, bank-sync unlinking, and cleanup.
 - [x] Match account, category, and group ordering semantics for scoped collections.
 - [x] Add existence, ownership, relationship, and field validation for every mutation.
-- [ ] Forward all persisted mutation types from the browser bridge, not only accounts, categories, groups, payees, and transactions.
+- [x] Forward all persisted mutation types from the browser bridge, not only accounts, categories, groups, payees, and transactions.
 - [x] Add mutation retries, failure reporting, and local-to-canonical reconciliation.
 - [x] Add revision checks or Durable Object serialization for concurrent tabs and devices.
 
 ## Actual Server API Parity
 
 - [x] Port account bootstrap, login, validation, password change, session, and logout behavior.
-- [ ] Port file listing, upload, download, reset, rename, delete, access, and key metadata APIs.
-- [ ] Port the `/sync` protocol with binary parsing, timestamp handling, Merkle state, and conflict resolution.
-- [ ] Implement per-budget or per-sync-group Durable Objects for serialized sync state.
-- [ ] Port admin user management, sharing, ACLs, ownership transfer, and access revocation.
+- [x] Port file listing, upload, download, reset, rename, delete, access, and key metadata APIs.
+- [x] Port the `/sync` protocol with binary parsing, timestamp handling, Merkle state, and conflict resolution.
+- [x] Implement per-budget or per-sync-group Durable Objects for serialized sync state.
+- [x] Port admin user management, sharing, ACLs, ownership transfer, and access revocation.
 - [x] Port server preferences, mode, info, and metrics endpoints with compatible response shapes.
-- [ ] Port secret management with encrypted, versioned integration credentials.
+- [x] Port secret management with encrypted, versioned integration credentials.
 - [ ] Port OpenID/OAuth flows with durable callback state.
 - [ ] Port GoCardless, SimpleFIN, Pluggy, Akahu, and Enable Banking integrations using Worker-compatible APIs.
 - [x] Port the CORS proxy with strict origin allowlists and Cloudflare caching.
 
 ## Authentication And Operations
 
-- [ ] Replace the static single-user bearer token with persisted users, auth methods, sessions, and revocation.
+- [x] Replace the static single-user bearer token with persisted users, auth methods, sessions, and revocation.
 - [x] Preserve bcrypt and Argon2id login compatibility during migration.
-- [ ] Add Worker-native password hashing, session expiry, token rotation, and forced re-login at cutover.
-- [ ] Add edge rate limiting for login, import, upload, and mutation endpoints.
+- [x] Add Worker-native password hashing, session expiry, token rotation, and forced re-login at cutover.
+- [x] Add edge rate limiting for login, import, upload, and mutation endpoints.
 - [x] Add request IDs, structured errors, logs, metrics, alerts, and failure instrumentation.
-- [ ] Add Cron or Durable Object alarm jobs for session cleanup, import cleanup, and snapshot cleanup.
-- [ ] Add R2 immutable snapshots, backup retention, restore tooling, and orphan cleanup.
-- [ ] Document deployment, migrations, secrets, backup, restore, incident response, and rollback procedures.
+- [x] Add Cron or Durable Object alarm jobs for session cleanup, import cleanup, and snapshot cleanup.
+- [x] Add R2 immutable snapshots, backup retention, restore tooling, and orphan cleanup.
+- [x] Document deployment, migrations, secrets, backup, restore, incident response, and rollback procedures.
 
 ## Compatibility And Regression Coverage
 
-- [ ] Verify normal Node-server behavior remains unchanged when the Cloudflare client helpers run.
-- [ ] Add unit coverage for every client-to-Worker mutation mapping.
-- [ ] Add repository coverage for all import, update, delete, merge, ordering, tombstone, and validation semantics.
-- [ ] Add import fixtures containing realistic budget allocations, splits, schedules, rules, tags, and metadata.
-- [ ] Add source/destination count, relationship, hash, timestamp digest, and Merkle verification tests.
-- [ ] Add fresh-browser, reload, offline/local-first, and stale-local-state browser tests.
-- [ ] Add concurrent mutation and multi-device sync tests.
+- [x] Verify normal Node-server behavior remains unchanged when the Cloudflare client helpers run.
+- [x] Add unit coverage for every client-to-Worker mutation mapping.
+- [x] Add repository coverage for all import, update, delete, merge, ordering, tombstone, and validation semantics.
+- [x] Add import fixtures containing realistic budget allocations, splits, schedules, rules, tags, and metadata.
+- [x] Add source/destination count, relationship, hash, timestamp digest, and Merkle verification tests.
+- [x] Add fresh-browser, reload, offline/local-first, and stale-local-state browser tests.
+- [x] Add concurrent mutation and multi-device sync tests.
 - [ ] Add desktop Electron coverage for hosted configuration and fallback behavior.
-- [ ] Add production-like migration, backup, restore, and rollback rehearsal tests.
+- [x] Add production-like migration, backup, restore, and rollback rehearsal tests.
 
 ## Reference Scope
 

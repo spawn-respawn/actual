@@ -456,6 +456,11 @@ export async function hydrateBudgetFromCloudflare(): Promise<boolean> {
 
 let cloudflareWorker: boolean | undefined;
 let cloudflareRevision: number | undefined;
+
+export function resetCloudflareImportStateForTests(): void {
+  cloudflareWorker = undefined;
+  cloudflareRevision = undefined;
+}
 async function isCloudflareWorker(): Promise<boolean> {
   if (cloudflareWorker !== undefined) {
     return cloudflareWorker;

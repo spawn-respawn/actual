@@ -6,6 +6,8 @@ import {
   mutationTablesFor,
   normalizeEntityChanges,
   normalizeTransactionChanges,
+  resetCloudflareImportStateForTests,
+  syncMutation,
 } from './cloudflare-import';
 
 const storage = new Map<string, string>();
@@ -314,5 +316,20 @@ describe('direct mutation mappings', () => {
     ).toEqual({
       payeeMerges: [{ targetId: 'payee-1', mergeIds: ['payee-2'] }],
     });
+  });
+});
+
+describe('normal Node server compatibility', () => {
+  it('leaves a non-Cloudflare server untouched when mutation hooks run', async () => {
+    resetCloudflareImportStateForTests();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ status: 'UP' }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await syncMutation('notes-save', { id: 'note-1', note: 'Text' }, null);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/health', { cache: 'no-store' });
   });
 });
