@@ -7,6 +7,7 @@ import {
   canAccessHostedBudget,
   jsonError,
 } from '#server/auth/hosted-auth';
+import { handleSecretsRequest } from '#server/auth/secrets-api';
 import {
   ADDITIONAL_BUDGET_TABLES,
   D1BudgetRepository,
@@ -91,6 +92,9 @@ export type Env = {
   SNAPSHOT_RETENTION_DAYS?: string | number;
   SNAPSHOT_ORPHAN_GRACE_MS?: string | number;
   SYNC_GROUPS?: DurableObjectNamespace;
+  SECRET_ENCRYPTION_KEY?: string;
+  SECRET_ENCRYPTION_KEYS?: string;
+  SECRET_KEY_VERSION?: string | number;
 };
 
 async function handleRequest(
@@ -107,6 +111,9 @@ async function handleRequest(
     if (pathname.startsWith('/admin')) {
       const response = await handleAdminRequest(request, env, pathname);
       return response ?? new Response('Not found', { status: 404 });
+    }
+    if (pathname === '/secret' || pathname.startsWith('/secret/')) {
+      return handleSecretsRequest(request, env, pathname);
     }
     if (pathname.startsWith('/cors-proxy')) {
       return handleCorsProxyRequest(request, env, pathname);
