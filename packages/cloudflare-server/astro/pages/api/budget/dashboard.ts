@@ -1,8 +1,7 @@
 import { DEFAULT_DASHBOARD_STATE } from '@actual-app/core/shared/dashboard';
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 
 const widgetTypes = new Set([
   'net-worth-card',
@@ -47,23 +46,12 @@ function decodeWidget(row: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
-async function authorized(context: Parameters<APIRoute>[0]) {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return { error: 503 as const };
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  return status === 200 ? { DB } : { error: status };
-}
-
-export const GET: APIRoute = async context => {
-  const auth = await authorized(context);
-  if ('error' in auth) return new Response(null, { status: auth.error });
+export const GET: APIRoute = ownerRoute(async (context, DB) => {
   const table = context.url.searchParams.get('table');
   if (table !== 'dashboard' && table !== 'dashboard_pages') {
     return new Response(null, { status: 400 });
   }
-  const { results } = await auth.DB.prepare(
+  const { results } = await DB.prepare(
     "SELECT record_key AS id, row_json FROM budget_records WHERE table_name = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
   )
     .bind(table)
@@ -87,11 +75,9 @@ export const GET: APIRoute = async context => {
   } catch {
     return new Response(null, { status: 500 });
   }
-};
+});
 
-export const POST: APIRoute = async context => {
-  const auth = await authorized(context);
-  if ('error' in auth) return new Response(null, { status: auth.error });
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -102,7 +88,6 @@ export const POST: APIRoute = async context => {
     return new Response(null, { status: 400 });
   }
   const body = input as Record<string, unknown>;
-  const DB = auth.DB;
   const put = (
     table: 'dashboard' | 'dashboard_pages',
     id: string,
@@ -350,4 +335,4 @@ export const POST: APIRoute = async context => {
     { result },
     { status: result && body.action === 'create-page' ? 201 : 200 },
   );
-};
+});

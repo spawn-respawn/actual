@@ -1,16 +1,9 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { readLedgerUndo, undoLedgerChange } from '#server/budget/ledger-undo';
 
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const body: unknown = await context.request.json().catch(() => null);
   if (
     !body ||
@@ -25,4 +18,4 @@ export const POST: APIRoute = async context => {
   if (!entry) return new Response(null, { status: 204 });
   const changed = await undoLedgerChange(DB, entry.revision, redo);
   return new Response(null, { status: changed ? 204 : 409 });
-};
+});

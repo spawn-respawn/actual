@@ -2,17 +2,10 @@ import { parseStatement } from '@actual-app/core/server/transactions/import/pars
 import type { ParseFileOptions } from '@actual-app/core/server/transactions/import/parse-statement';
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { importRegisterStatement } from '#server/budget/register-statement';
 
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const parsing = context.url.searchParams.has('parse');
   const limit = parsing ? 3_000_000 : 750000;
   if (Number(context.request.headers.get('content-length')) > limit) {
@@ -59,4 +52,4 @@ export const POST: APIRoute = async context => {
     }
     return new Response(null, { status: 400 });
   }
-};
+});

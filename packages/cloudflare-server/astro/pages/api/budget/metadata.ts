@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 
 const sources = {
   'account-groups': 'account_groups',
@@ -13,13 +12,7 @@ const sources = {
   'payee-locations': 'payee_locations',
 } as const;
 
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const GET: APIRoute = ownerRoute(async (context, DB) => {
   const operation = context.url.searchParams.get('operation');
   if (!operation || !Object.hasOwn(sources, operation)) {
     return new Response(null, { status: 400 });
@@ -43,4 +36,4 @@ export const GET: APIRoute = async context => {
   } catch {
     return new Response(null, { status: 500 });
   }
-};
+});

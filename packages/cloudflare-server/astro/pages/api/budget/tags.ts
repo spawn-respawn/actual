@@ -1,16 +1,9 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { changeTags, listTags } from '#server/budget/tag-management';
 
-export const ALL: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   const headers = { 'Cache-Control': 'private, no-store' };
   if (context.request.method === 'GET') {
     return Response.json({ result: await listTags(DB) }, { headers });
@@ -27,4 +20,4 @@ export const ALL: APIRoute = async context => {
     { result: changed.result },
     { status: changed.status, headers },
   );
-};
+});

@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { moveScheduleOrder } from '#server/budget/register-maintenance';
 import {
   changeScheduleOccurrence,
@@ -10,14 +9,7 @@ import {
   saveSchedule,
 } from '#server/budget/schedule-post';
 
-export const PATCH: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
-
+export const PATCH: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
   if (!input || typeof input !== 'object') {
     return new Response(null, { status: 400 });
@@ -108,15 +100,9 @@ export const PATCH: APIRoute = async context => {
     ),
   ]);
   return new Response(null, { status: updated.meta.changes ? 204 : 404 });
-};
+});
 
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const POST: APIRoute = ownerRoute(async context => {
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -130,16 +116,9 @@ export const POST: APIRoute = async context => {
   return dates
     ? Response.json({ result: dates })
     : new Response(null, { status: 400 });
-};
+});
 
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
-
+export const GET: APIRoute = ownerRoute(async (_context, DB) => {
   const { results } = await DB.prepare(`
     WITH schedule_rows AS (
       SELECT s.record_key AS id, s.row_json AS schedule, r.row_json AS rule,
@@ -171,4 +150,4 @@ export const GET: APIRoute = async context => {
     { data: results },
     { headers: { 'Cache-Control': 'private, no-store' } },
   );
-};
+});

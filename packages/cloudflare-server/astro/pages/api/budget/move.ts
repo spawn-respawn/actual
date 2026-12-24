@@ -1,37 +1,9 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import {
-  ownerConfigured,
-  ownerDigest,
-  sessionCookie,
-} from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import { moveBudgetMoney, parseBudgetMove } from '#server/budget/budget-move';
 
-function json(body: unknown, status: number) {
-  return Response.json(body, {
-    status,
-    headers: {
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
-
-export const POST: APIRoute = async ({ request, cookies, url }) => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!ownerConfigured(bindings) || !DB || !SINGLE_USER_TOKEN) {
-    return json({ error: 'server is not configured' }, 503);
-  }
-  if (request.headers.get('Authorization') !== `Bearer ${SINGLE_USER_TOKEN}`) {
-    const session = cookies.get(sessionCookie)?.value;
-    if (!session || session !== (await ownerDigest(SINGLE_USER_TOKEN))) {
-      return json({ error: 'unauthorized' }, 401);
-    }
-    if (request.headers.get('Origin') !== url.origin) {
-      return json({ error: 'invalid request origin' }, 403);
-    }
-  }
+export const POST: APIRoute = ownerRoute(async ({ request }, DB) => {
   const input = parseBudgetMove(await request.json().catch(() => null));
   if (!input) {
     return json(
@@ -50,4 +22,4 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     );
   }
   return json({ ...input, amount }, 200);
-};
+});

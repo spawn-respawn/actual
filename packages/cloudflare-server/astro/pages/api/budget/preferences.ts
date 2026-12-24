@@ -1,16 +1,8 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 
-export const ALL: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
-
+export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   if (context.request.method === 'GET') {
     const { results } = await DB.prepare(`
       SELECT record_key AS id, json_extract(row_json, '$.value') AS value
@@ -63,4 +55,4 @@ export const ALL: APIRoute = async context => {
     ),
   ]);
   return new Response(null, { status: 204 });
-};
+});

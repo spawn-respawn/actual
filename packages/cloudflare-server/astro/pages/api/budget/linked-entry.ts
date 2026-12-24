@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import {
   readLedgerSplit,
   updateLedgerSplit,
@@ -12,18 +11,7 @@ import {
   updateLedgerTransfer,
 } from '#server/budget/ledger-transfers';
 
-function json(status: number, handled = false) {
-  return Response.json(
-    { handled },
-    { status, headers: { 'Cache-Control': 'private, no-store' } },
-  );
-}
-
-export const PATCH: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) return json(503);
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return json(status);
+export const PATCH: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -32,7 +20,7 @@ export const PATCH: APIRoute = async context => {
     typeof input.id !== 'string' ||
     input.id.length > 256
   ) {
-    return json(400);
+    return json({ handled: false }, 400);
   }
   const { id } = input;
   const row = await DB.prepare(
@@ -40,7 +28,9 @@ export const PATCH: APIRoute = async context => {
   )
     .bind(id)
     .first<{ parent_id: string | null; transferred_id: string | null }>();
-  if (!row?.parent_id && !row?.transferred_id) return json(200);
+  if (!row?.parent_id && !row?.transferred_id) {
+    return json({ handled: false });
+  }
   const patch = input as Record<string, unknown>;
   const fields = Object.keys(patch).filter(field => field !== 'id');
   const notes = patch.notes;
@@ -48,7 +38,7 @@ export const PATCH: APIRoute = async context => {
     !fields.length ||
     (notes !== undefined && (typeof notes !== 'string' || notes.length > 500))
   ) {
-    return json(400);
+    return json({ handled: false }, 400);
   }
   if (row.transferred_id) {
     if (
@@ -56,10 +46,10 @@ export const PATCH: APIRoute = async context => {
         field => !['notes', 'amount', 'date', 'sortOrder'].includes(field),
       )
     ) {
-      return json(409);
+      return json({ handled: false }, 409);
     }
     const current = await readLedgerTransfer(DB, id, null);
-    if (!current) return json(409);
+    if (!current) return json({ handled: false }, 409);
     const date =
       patch.date === undefined
         ? current.date
@@ -77,7 +67,7 @@ export const PATCH: APIRoute = async context => {
       typeof amount !== 'number' ||
       Math.sign(amount) !== Math.sign(current.amount)
     ) {
-      return json(409);
+      return json({ handled: false }, 409);
     }
     const saved = await updateLedgerTransfer(DB, id, null, {
       date,
@@ -85,14 +75,14 @@ export const PATCH: APIRoute = async context => {
       notes: typeof notes === 'string' ? notes : current.notes,
       revision: current.revision,
     });
-    return json(saved ? 200 : 409, saved);
+    return json({ handled: saved }, saved ? 200 : 409);
   }
 
   if (
     !row.parent_id ||
     fields.some(field => !['notes', 'categoryId'].includes(field))
   ) {
-    return json(409);
+    return json({ handled: false }, 409);
   }
   const category = patch.categoryId;
   if (
@@ -100,10 +90,12 @@ export const PATCH: APIRoute = async context => {
     category !== null &&
     (typeof category !== 'string' || category.length > 256)
   ) {
-    return json(400);
+    return json({ handled: false }, 400);
   }
   const split = await readLedgerSplit(DB, row.parent_id, null);
-  if (!split?.lines.some(line => line.id === id)) return json(409);
+  if (!split?.lines.some(line => line.id === id)) {
+    return json({ handled: false }, 409);
+  }
   const saved = await updateLedgerSplit(
     DB,
     row.parent_id,
@@ -119,5 +111,5 @@ export const PATCH: APIRoute = async context => {
         : line,
     ),
   );
-  return json(saved ? 200 : 409, saved);
-};
+  return json({ handled: saved }, saved ? 200 : 409);
+});

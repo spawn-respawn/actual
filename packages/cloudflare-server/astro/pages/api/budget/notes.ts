@@ -1,22 +1,6 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-
-function json(
-  body:
-    | { error: string }
-    | { note: { id: string; note: string | null } | null },
-  status = 200,
-) {
-  return Response.json(body, {
-    status,
-    headers: {
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
+import { json, ownerRoute } from '#astro/owner-route';
 
 function validId(value: unknown): value is string {
   return (
@@ -24,21 +8,10 @@ function validId(value: unknown): value is string {
   );
 }
 
-export const ALL: APIRoute = async context => {
+export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   const { request, url } = context;
   if (request.method !== 'GET' && request.method !== 'PUT') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, PUT' } });
-  }
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!ownerConfigured(bindings) || !DB || !SINGLE_USER_TOKEN) {
-    return json({ error: 'server is not configured' }, 503);
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) {
-    return json(
-      { error: status === 401 ? 'unauthorized' : 'invalid request origin' },
-      status,
-    );
   }
   if (request.method === 'GET') {
     const id = url.searchParams.get('id');
@@ -78,4 +51,4 @@ export const ALL: APIRoute = async context => {
     ),
   ]);
   return json({ note: { id, note } });
-};
+});

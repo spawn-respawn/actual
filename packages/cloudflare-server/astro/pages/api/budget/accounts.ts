@@ -1,23 +1,9 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import { createLedgerAccount } from '#server/budget/ledger';
 
-function json(body: { id: string } | { error: string }, status: number) {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store' },
-  });
-}
-
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return json({ error: 'Server not configured' }, 503);
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return json({ error: 'Unauthorized request' }, status);
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -50,4 +36,4 @@ export const POST: APIRoute = async context => {
     input.offBudget,
   );
   return json({ id }, 201);
-};
+});

@@ -1,16 +1,9 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { parseLedgerDate } from '#server/budget/ledger-transfers';
 
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const GET: APIRoute = ownerRoute(async (context, DB) => {
   const params = context.url.searchParams;
   const unit = params.get('unit');
   const account = params.get('account');
@@ -60,4 +53,4 @@ export const GET: APIRoute = async context => {
     { data },
     { headers: { 'Cache-Control': 'private, no-store' } },
   );
-};
+});

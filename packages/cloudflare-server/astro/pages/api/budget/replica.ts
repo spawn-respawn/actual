@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { Schema } from 'effect';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { runD1Query } from '#server/effect-d1';
 import {
   replicaByteLimit,
@@ -17,14 +16,8 @@ const isColumn = Schema.is(
   Schema.Struct({ name: Schema.String, type: Schema.String }),
 );
 
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
+export const GET: APIRoute = ownerRoute(async (context, DB) => {
   const headers = { 'Cache-Control': 'private, no-store' };
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503, headers });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status, headers });
 
   const since = context.url.searchParams.get('since');
   if (since !== null) {
@@ -76,4 +69,4 @@ export const GET: APIRoute = async context => {
   return new Response(body, {
     headers: { ...headers, 'Content-Type': 'application/json' },
   });
-};
+});

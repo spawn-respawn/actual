@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { Either, Schema } from 'effect';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import {
   AutomationId,
   FundingTemplates,
@@ -40,20 +39,7 @@ const decode = Schema.decodeUnknownEither(Request, {
   onExcessProperty: 'error',
 });
 
-function json(body: unknown, status = 200) {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store' },
-  });
-}
-
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return json({ error: 'server is not configured' }, 503);
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return json({ error: 'unauthorized' }, status);
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const request = decode(await context.request.json().catch(() => null));
   if (Either.isLeft(request)) {
     return json({ error: 'Invalid template request' }, 400);
@@ -91,4 +77,4 @@ export const POST: APIRoute = async context => {
       throw new Error(`Unsupported template action: ${String(exhaustive)}`);
     }
   }
-};
+});

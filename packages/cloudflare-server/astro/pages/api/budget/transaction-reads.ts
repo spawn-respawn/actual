@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { Either, Schema } from 'effect';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { TransactionReadSpec } from '#server/budget/transaction-read-spec';
 import {
   InvalidTransactionRead,
@@ -13,13 +12,7 @@ const decode = Schema.decodeUnknownEither(TransactionReadSpec, {
   onExcessProperty: 'error',
 });
 
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const maxBytes = 1_000_000;
   const reader = context.request.body?.getReader();
   if (!reader) return new Response(null, { status: 400 });
@@ -81,4 +74,4 @@ export const POST: APIRoute = async context => {
     }
     throw error;
   }
-};
+});

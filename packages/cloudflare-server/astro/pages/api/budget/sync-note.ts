@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { Either, Schema } from 'effect';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 import { readSyncNote, syncNote } from '#server/sync/sync-note';
 
 const NoteId = Schema.String.pipe(
@@ -19,14 +18,8 @@ const decodeOperation = Schema.decodeUnknownEither(
 );
 const isNoteId = Schema.is(NoteId);
 
-export const ALL: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
+export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   const headers = { 'Cache-Control': 'private, no-store' };
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { headers, status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { headers, status });
 
   switch (context.request.method) {
     case 'GET': {
@@ -53,4 +46,4 @@ export const ALL: APIRoute = async context => {
         headers: { ...headers, Allow: 'GET, POST' },
       });
   }
-};
+});

@@ -1,7 +1,6 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { ownerRoute } from '#astro/owner-route';
 
 const fields = {
   startDate: 'start_date',
@@ -22,13 +21,7 @@ const fields = {
   conditionsOp: 'conditions_op',
 } as const;
 
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const GET: APIRoute = ownerRoute(async (_context, DB) => {
   const { results } = await DB.prepare(
     "SELECT record_key AS id, row_json FROM budget_records WHERE table_name = 'custom_reports' AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
   ).all<{ id: string; row_json: string }>();
@@ -83,15 +76,9 @@ export const GET: APIRoute = async context => {
   } catch {
     return new Response(null, { status: 500 });
   }
-};
+});
 
-export const POST: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -220,4 +207,4 @@ export const POST: APIRoute = async context => {
     ),
   ]);
   return Response.json({ id }, { status: action === 'create' ? 201 : 200 });
-};
+});

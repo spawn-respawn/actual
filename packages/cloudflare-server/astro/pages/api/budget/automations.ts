@@ -1,8 +1,7 @@
 import type { APIRoute } from 'astro';
 import { Either, Schema } from 'effect';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import {
   AutomationId,
   CategoryAutomation,
@@ -37,20 +36,7 @@ const decode = Schema.decodeUnknownEither(Request, {
   onExcessProperty: 'error',
 });
 
-function json(body: Record<string, unknown>, status = 200) {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store' },
-  });
-}
-
-export const ALL: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return new Response(null, { status: 503 });
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return new Response(null, { status });
+export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   if (context.request.method === 'GET') {
     const id = context.url.searchParams.get('id');
     if (!isId(id)) return json({ error: 'Invalid category id' }, 400);
@@ -107,4 +93,4 @@ export const ALL: APIRoute = async context => {
       );
     }
   }
-};
+});

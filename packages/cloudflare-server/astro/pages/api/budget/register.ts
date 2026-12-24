@@ -1,27 +1,13 @@
 import type { APIRoute } from 'astro';
 
-import { bindings } from '#astro/bindings';
-import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { json, ownerRoute } from '#astro/owner-route';
 import {
   listAccounts,
   readAccountProperties,
 } from '#server/budget/account-queries';
 import { runD1Query } from '#server/effect-d1';
 
-function json(body: Record<string, unknown>, status = 200) {
-  return Response.json(body, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store' },
-  });
-}
-
-export const GET: APIRoute = async context => {
-  const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
-    return json({ error: 'Server not configured' }, 503);
-  }
-  const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
-  if (status !== 200) return json({ error: 'Unauthorized' }, status);
+export const GET: APIRoute = ownerRoute(async (context, DB) => {
   const params = context.url.searchParams;
   const kind = params.get('kind') ?? 'rows';
   const read = <Row extends object>(
@@ -172,4 +158,4 @@ export const GET: APIRoute = async context => {
       }) => row,
     ),
   });
-};
+});
