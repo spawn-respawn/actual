@@ -153,28 +153,61 @@ function predicates(
   return items.length === 1 ? items[0] : { kind, items };
 }
 
-type Projection = {
-  name: string;
-  field: TransactionField | 'total' | 'count' | 'runningTotal';
-};
+type AggregateOperation = 'sum' | 'avg' | 'min' | 'max' | 'count';
+
+type Projection =
+  | { name: string; kind: 'field'; field: TransactionField }
+  | { name: string; kind: 'runningTotal' }
+  | {
+      name: string;
+      kind: 'aggregate';
+      op: AggregateOperation;
+      field: TransactionField | '*';
+      alias: string;
+    };
+
+function aggregateProjection(
+  name: string,
+  op: AggregateOperation,
+  field: TransactionField | '*',
+): Projection {
+  return { name, kind: 'aggregate', op, field, alias: '' };
+}
 
 function projections(selections: unknown[]): Projection[] {
   return selections.flatMap(expression => {
     if (typeof expression === 'string') {
-      return [{ name: expression, field: readField(expression) }];
+      return [
+        { name: expression, kind: 'field', field: readField(expression) },
+      ];
     }
     if (!record(expression)) throw new Error('Invalid transaction projection');
     return Object.entries(expression).map(([name, value]): Projection => {
       if (record(value)) {
-        if (value.$sum === '$amount') return { name, field: 'total' };
-        if (value.$sumOver === '$amount') {
-          return { name, field: 'runningTotal' };
+        if (typeof value.$sum === 'string') {
+          return aggregateProjection(name, 'sum', readField(value.$sum));
         }
-        if (value.$count === '*' || value.$count === '$id') {
-          return { name, field: 'count' };
+        if (typeof value.$avg === 'string') {
+          return aggregateProjection(name, 'avg', readField(value.$avg));
+        }
+        if (typeof value.$min === 'string') {
+          return aggregateProjection(name, 'min', readField(value.$min));
+        }
+        if (typeof value.$max === 'string') {
+          return aggregateProjection(name, 'max', readField(value.$max));
+        }
+        if (value.$sumOver === '$amount') {
+          return { name, kind: 'runningTotal' };
+        }
+        if (typeof value.$count === 'string') {
+          return aggregateProjection(
+            name,
+            'count',
+            value.$count === '*' ? '*' : readField(value.$count),
+          );
         }
       }
-      return { name, field: readField(value) };
+      return { name, kind: 'field', field: readField(value) };
     });
   });
 }
@@ -183,16 +216,21 @@ function project(
   row: TransactionReadRow,
   selection: Projection[],
 ): TransactionReadRow {
+  const projected: Record<string, unknown> = {};
+  for (const projection of selection) {
+    if (projection.kind === 'runningTotal') {
+      projected[projection.name] = row.__runningTotal;
+    } else if (projection.kind === 'aggregate') {
+      projected[projection.name] = row[projection.alias];
+    } else {
+      projected[projection.name] = row[projection.field];
+    }
+  }
   return {
-    ...(selection.some(({ field }) => field === 'runningTotal')
+    ...(selection.some(({ kind }) => kind === 'runningTotal')
       ? { id: row.id }
       : {}),
-    ...Object.fromEntries(
-      selection.map(({ name, field }) => [
-        name,
-        field === 'runningTotal' ? row.__runningTotal : row[field],
-      ]),
-    ),
+    ...projected,
     ...(row._unmatched ? { _unmatched: true } : {}),
     ...(Array.isArray(row.subtransactions)
       ? {
@@ -214,14 +252,19 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
     selections.length && !selections.includes('*')
       ? projections(selections)
       : null;
+  const aggregateProjections =
+    selection?.filter(projection => projection.kind === 'aggregate') ?? [];
+  const aggregates = aggregateProjections.map((projection, index) => {
+    projection.alias = `__agg${index}`;
+    return { op: projection.op, field: projection.field };
+  });
   const hasRunningTotal =
-    selection?.some(({ field }) => field === 'runningTotal') ?? false;
-  const selectedFields =
-    selection?.flatMap(({ field }) =>
-      field === 'total' || field === 'count' || field === 'runningTotal'
-        ? []
-        : [field],
-    ) ?? null;
+    selection?.some(({ kind }) => kind === 'runningTotal') ?? false;
+  const selectedFields = selection
+    ? selection.flatMap(projection =>
+        projection.kind === 'field' ? [projection.field] : [],
+      )
+    : null;
   const fields = hasRunningTotal
     ? [
         ...new Set<TransactionField>([
@@ -249,9 +292,7 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
             : 'leaves',
     visibility: query.withDead === true ? 'includingDeleted' : 'live',
   } as const;
-  const hasTotals = selection?.some(
-    ({ field }) => field === 'total' || field === 'count',
-  );
+  const hasTotals = aggregates.length > 0;
   const spec: TransactionReadSpec =
     hasTotals || dimensions.length
       ? {
@@ -259,6 +300,7 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
           operation: 'totals',
           dimensions,
           fields: fields ?? [],
+          ...(aggregates.length ? { aggregates } : {}),
         }
       : {
           ...common,
@@ -320,14 +362,21 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
             .map(item => item.row);
         })()
       : rawRows;
-  const data =
-    query.calculation === true
-      ? selection?.[0] && rows.length
-        ? ((rows[0] as Record<string, unknown>)[selection[0].field] ?? 0)
-        : null
-      : selection
-        ? rows.map(row => project(row, selection))
-        : rows;
+  let data;
+  if (query.calculation === true) {
+    const projection = selection?.[0];
+    if (!projection || !rows.length) {
+      data = null;
+    } else if (projection.kind === 'aggregate') {
+      data = rows[0][projection.alias] ?? 0;
+    } else if (projection.kind === 'runningTotal') {
+      data = rows[0].__runningTotal ?? 0;
+    } else {
+      data = rows[0][projection.field] ?? 0;
+    }
+  } else {
+    data = selection ? rows.map(row => project(row, selection)) : rows;
+  }
   return {
     data,
     dependencies: [

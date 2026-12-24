@@ -170,6 +170,51 @@ describe('hosted budget rules', () => {
     ).toEqual({ category_id: 'clothes', notes: 'old note #rule' });
   });
 
+  it('applies formula rule actions to persisted transactions', async () => {
+    const created = await addRule(DB, {
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [
+        { field: 'notes', op: 'contains', value: 'old note', type: 'string' },
+      ],
+      actions: [
+        {
+          op: 'set',
+          field: 'notes',
+          value: 'old note',
+          options: {
+            formula:
+              '=CONCATENATE(UPPER(notes), " ", INTEGER_TO_AMOUNT(amount))',
+          },
+        },
+      ],
+    });
+    if ('error' in created) throw new Error('Expected a created rule');
+    const transaction = {
+      id: 'txn',
+      account: 'bank',
+      payee: 'store',
+      category: 'food',
+      amount: -1000,
+      date: '2027-01-01',
+      notes: 'old note',
+      cleared: true,
+      reconciled: false,
+    };
+    expect((await runRules(DB, transaction)).notes).toBe('OLD NOTE -10');
+    expect(
+      await applyRuleActions(DB, [transaction], created.actions),
+    ).toMatchObject({
+      errors: [],
+      updated: [expect.objectContaining({ notes: 'OLD NOTE -10' })],
+    });
+    expect(
+      await DB.prepare(
+        "SELECT notes FROM budget_transactions WHERE id = 'txn'",
+      ).first(),
+    ).toEqual({ notes: 'OLD NOTE -10' });
+  });
+
   it('applies stored rules to newly added transaction rows', async () => {
     await addRule(DB, {
       stage: null,

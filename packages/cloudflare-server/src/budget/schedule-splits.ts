@@ -1,3 +1,5 @@
+import { evaluateSplitFormula } from '#server/budget/formula';
+
 type ScheduledSplit = {
   id: string;
   amount: number;
@@ -7,18 +9,20 @@ type ScheduledSplit = {
 
 type SplitAllocation = {
   id: string;
-  method?: 'fixed-amount' | 'fixed-percent' | 'remainder';
+  method?: 'fixed-amount' | 'fixed-percent' | 'formula' | 'remainder';
   value?: number;
+  formula?: string;
   amount?: number;
   category: string | null;
   notes: string | null;
 };
 
-// Only interpret literal actions whose effects we can reproduce in D1.
+// Interpret actions whose effects can be reproduced in D1, including formulas.
 export function planScheduledSplits(
   actions: unknown,
   id: string,
   total: number,
+  context: Record<string, unknown> = {},
 ) {
   if (!Array.isArray(actions) || actions.length > 100) return null;
   const splits = new Map<number, SplitAllocation>();
@@ -32,7 +36,6 @@ export function planScheduledSplits(
       !Number.isInteger(index) ||
       index < 1 ||
       index > 50 ||
-      (options.formula !== undefined && options.formula !== null) ||
       (options.template !== undefined && options.template !== null)
     ) {
       return null;
@@ -60,6 +63,14 @@ export function planScheduledSplits(
       ) {
         split.method = 'fixed-percent';
         split.value = value;
+      } else if (
+        options.method === 'formula' &&
+        typeof options.formula === 'string' &&
+        options.formula.startsWith('=') &&
+        options.formula.length <= 10_000
+      ) {
+        split.method = 'formula';
+        split.formula = options.formula;
       } else if (options.method === 'remainder') {
         split.method = 'remainder';
         split.value = undefined;
@@ -95,6 +106,18 @@ export function planScheduledSplits(
     if (split.method !== 'fixed-amount') continue;
     split.amount = split.value ?? 0;
     allocated += split.amount;
+  }
+  for (const split of ordered) {
+    if (split.method !== 'formula') continue;
+    if (!split.formula) return null;
+    const amount = evaluateSplitFormula(split.formula, {
+      ...context,
+      amount: 0,
+      parent_amount: total,
+    });
+    if (amount === null) return null;
+    split.amount = amount;
+    allocated += amount;
   }
   const afterFixed = total - allocated;
   for (const split of ordered) {

@@ -723,6 +723,9 @@ export function createAstroBudgetConnection() {
     | { kind: 'field'; name: string; field: string }
     | { kind: 'all' }
     | { kind: 'sum'; name: string; field: string }
+    | { kind: 'avg'; name: string; field: string }
+    | { kind: 'min'; name: string; field: string }
+    | { kind: 'max'; name: string; field: string }
     | { kind: 'count'; name: string; field?: string };
 
   function metadataField(expression: unknown): string {
@@ -756,6 +759,15 @@ export function createAstroBudgetConnection() {
             const computed = value as Record<string, unknown>;
             if (typeof computed.$sum === 'string') {
               return { kind: 'sum', name, field: metadataField(computed.$sum) };
+            }
+            if (typeof computed.$avg === 'string') {
+              return { kind: 'avg', name, field: metadataField(computed.$avg) };
+            }
+            if (typeof computed.$min === 'string') {
+              return { kind: 'min', name, field: metadataField(computed.$min) };
+            }
+            if (typeof computed.$max === 'string') {
+              return { kind: 'max', name, field: metadataField(computed.$max) };
             }
             if (typeof computed.$count === 'string') {
               return {
@@ -839,7 +851,12 @@ export function createAstroBudgetConnection() {
       ? args.groupExpressions
       : [];
     const hasAggregate = projections.some(
-      projection => projection.kind === 'sum' || projection.kind === 'count',
+      projection =>
+        projection.kind === 'sum' ||
+        projection.kind === 'avg' ||
+        projection.kind === 'min' ||
+        projection.kind === 'max' ||
+        projection.kind === 'count',
     );
     const filtered = rows.filter(row => rowMatchesFilters(row, filters));
     const grouped = groups.length > 0 || hasAggregate;
@@ -872,6 +889,26 @@ export function createAstroBudgetConnection() {
               const value = row[projection.field];
               return sum + (typeof value === 'number' ? value : 0);
             }, 0);
+            continue;
+          }
+          if (
+            projection.kind === 'avg' ||
+            projection.kind === 'min' ||
+            projection.kind === 'max'
+          ) {
+            const values = bucketRows
+              .map(row => row[projection.field])
+              .filter((value): value is number => typeof value === 'number');
+            if (values.length === 0) {
+              projected[projection.name] = 0;
+            } else if (projection.kind === 'avg') {
+              projected[projection.name] =
+                values.reduce((sum, value) => sum + value, 0) / values.length;
+            } else if (projection.kind === 'min') {
+              projected[projection.name] = Math.min(...values);
+            } else {
+              projected[projection.name] = Math.max(...values);
+            }
             continue;
           }
           if (projection.kind === 'count') {

@@ -524,10 +524,19 @@ export async function readTransactions(
     const fields = [...new Set([...spec.fields, ...spec.dimensions])];
     const select = fields.map(field => `${column(field)} AS "${field}"`);
     const group = spec.dimensions.map(column).join(', ');
+    const aggregates = spec.aggregates ?? [];
+    const aggregateSelect = aggregates.length
+      ? aggregates.map(({ op, field }, index) => {
+          const alias = `__agg${index}`;
+          return op === 'count' && field === '*'
+            ? `COUNT(*) AS "${alias}"`
+            : `${op.toUpperCase()}(${column(field as TransactionField)}) AS "${alias}"`;
+        })
+      : ['COALESCE(SUM(t.amount), 0) AS total', 'COUNT(*) AS count'];
     return decodeRows(
       await runD1Query<TransactionReadRow>(
         db,
-        `SELECT ${[...select, 'COALESCE(SUM(t.amount), 0) AS total', 'COUNT(*) AS count'].join(', ')} ${source} WHERE ${where}
+        `SELECT ${[...select, ...aggregateSelect].join(', ')} ${source} WHERE ${where}
       ${group ? `GROUP BY ${group} ORDER BY ${group}` : ''} LIMIT ? OFFSET ?`,
         [...parameters, ...page],
       ),

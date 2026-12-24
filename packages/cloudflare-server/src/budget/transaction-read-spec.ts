@@ -114,6 +114,14 @@ export const TransactionReadSpec = Schema.Union(
     operation: Schema.Literal('totals'),
     dimensions: Schema.Array(Field).pipe(Schema.maxItems(12)),
     fields: Schema.Array(Field).pipe(Schema.maxItems(20)),
+    aggregates: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          op: Schema.Literal('sum', 'avg', 'min', 'max', 'count'),
+          field: Schema.Union(Field, Schema.Literal('*')),
+        }),
+      ).pipe(Schema.maxItems(8)),
+    ),
   }),
 );
 export type TransactionReadSpec = typeof TransactionReadSpec.Type;

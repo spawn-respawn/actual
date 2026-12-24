@@ -52,19 +52,19 @@ endpoints without starting browser SQLite. Use an imported budget or create
 categories in the Astro ledger first. The local-first demo at `/budget` is
 unchanged.
 
-This mode connects the budget grid, category and group creation and updates,
-and note editing. The original React registers at `/d1/accounts` and
-`/d1/accounts/:id` save ordinary transactions and account changes to D1.
-Existing split lines support note and category edits. Existing transfers support
-note, date, and amount edits; date and amount update both accounts. Net Worth and
-Cash Flow reports read D1 balances and transactions. Custom report definitions,
-saved filters, and dashboard pages and widget layouts can be read and changed in
-D1; report widgets that use unsupported transaction calculations are not yet
-available. Schedules can be created, edited, completed, and deleted from the
-original desktop and mobile UI. Recurrence previews and posting use Actual's
-daily, weekly, monthly, and yearly rules, including monthly patterns, weekend
-adjustments, and recurrence end limits. Eligible transactions can be posted
-manually on their scheduled date.
+The React SPA connects the budget grid, category and group creation and updates,
+note editing, registers, reports, and schedules to D1. The register at
+`/d1/accounts` and `/d1/accounts/:id` saves transactions, splits, transfers,
+and account changes to D1. Reports include Net Worth, Cash Flow, custom report
+definitions, saved filters, dashboard pages and widget layouts, and typed
+transaction queries supporting sum, count, average, minimum, maximum, and
+running-balance calculations plus budget-record metadata aggregates. Arbitrary
+AQL expressions outside that typed query surface remain unsupported. Schedules
+can be created, edited, completed, and deleted from the original desktop and
+mobile UI. Recurrence previews and posting use Actual's daily, weekly, monthly,
+and yearly rules, including monthly patterns, weekend adjustments, and
+recurrence end limits. Eligible transactions can be posted manually on their
+scheduled date.
 
 The Astro Worker has a Cloudflare Cron Trigger every 15 minutes. It checks
 automatic schedules against the UTC calendar date, posts due and missed
@@ -74,9 +74,8 @@ invocations. Listing schedules is read-only. The trigger needs the same
 app can still write to. If deploying with a custom Worker configuration, carry
 over the Astro Worker entry point and the cron trigger from
 `wrangler.astro.jsonc`. Posting supports paired transfers between open accounts
-and existing split schedule rules whose fixed amounts add up to the transaction
-total. Creating split rules in the SPA and posting formula-based splits are not
-supported yet.
+and split schedule rules using fixed amounts, fixed percentages, formulas, and
+remainders. Creating split schedule rules in the SPA is not supported yet.
 
 The React budget supports category reordering and reassignment, copying and
 zeroing allocations, spending averages, carryover controls, and holding funds.
@@ -88,8 +87,10 @@ bank IDs or exact date, amount, and payee. Apply migration
 `0012_register_history.sql` before starting the updated app. Register undo
 and redo retain up to 50 actions; unrelated budget writes invalidate the
 current history to prevent undo from overwriting newer changes. Goal templates,
-rules, and browser file management still need SPA work. Bank sync and multi-user
-parity remain deferred. Do not use this preview for a production cutover.
+rules, and rule formula actions support the hosted D1 budget; template rule
+actions and browser file management still need SPA work. Bank sync and
+multi-user parity remain deferred. Do not use this preview for a production
+cutover.
 
 Use `build:astro` (without `-spa`) for the standalone D1 ledger instead.
 To run the SPA smoke test, set `ACTUAL_ASTRO_SPA_TEST_URL` and `E2E_START_URL`

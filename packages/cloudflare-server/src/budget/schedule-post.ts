@@ -495,7 +495,13 @@ export async function postOneTimeSchedule(
     return false;
   }
 
-  const splits = planScheduledSplits(actions, id, amount);
+  const postingDate = postToday ? ledgerDay(today) : date;
+  const postingDay = String(postingDate);
+  const splits = planScheduledSplits(actions, id, amount, {
+    account,
+    payee,
+    date: `${postingDay.slice(0, 4)}-${postingDay.slice(4, 6)}-${postingDay.slice(6, 8)}`,
+  });
   if (!splits) return false;
   followingDay.setUTCDate(followingDay.getUTCDate() + 1);
   const nextDate =
@@ -510,7 +516,6 @@ export async function postOneTimeSchedule(
         .bind(id, date)
         .first<{ id: string }>()
     : null;
-  const postingDate = postToday ? ledgerDay(today) : date;
   const transactionId = crypto.randomUUID();
   const postedId = existing?.id ?? transactionId;
   const now = Date.now();

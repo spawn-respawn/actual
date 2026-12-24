@@ -49,7 +49,8 @@
     "@noble/hashes": "^1.8.0",
     "bcryptjs": "^3.0.3",
     "csv-parse": "^7.0.1",
-    "effect": "^3.22.5"
+    "effect": "^3.22.5",
+    "hyperformula": "^3.3.0"
   },
   "devDependencies": {
     "@actual-app/vite-plugin-peggy": "0.0.0",

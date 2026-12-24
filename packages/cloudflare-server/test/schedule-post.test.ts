@@ -161,6 +161,44 @@ describe('D1 schedules', () => {
     expect(children.results).toEqual([{ amount: -1000 }, { amount: -500 }]);
   });
 
+  it('posts formula-based splits as a parent and two children', async () => {
+    const id = await saveSchedule(DB, {
+      conditions: [
+        { field: 'acct', op: 'is', value: 'schedule-account' },
+        { field: 'amount', op: 'is', value: -1500 },
+        { field: 'date', op: 'is', value: '2026-09-01' },
+      ],
+    });
+    if (!id) throw new Error('Expected a schedule ID');
+    const actions = [
+      { op: 'link-schedule', value: id },
+      {
+        op: 'set-split-amount',
+        options: {
+          method: 'formula',
+          formula: '=INTEGER_TO_AMOUNT(parent_amount) * 0.5',
+          splitIndex: 1,
+        },
+      },
+      {
+        op: 'set-split-amount',
+        options: { method: 'remainder', splitIndex: 2 },
+      },
+    ];
+    await DB.prepare(
+      "UPDATE budget_records SET row_json = json_set(row_json, '$.actions', json(?)) WHERE table_name = 'rules'",
+    )
+      .bind(JSON.stringify(actions))
+      .run();
+    expect(await postOneTimeSchedule(DB, id)).toBe(true);
+    const children =
+      await DB.prepare(`SELECT c.amount FROM budget_transactions c JOIN budget_transactions p ON p.id = c.parent_id
+      WHERE p.schedule = ? AND p.is_parent = 1 AND c.is_child = 1 ORDER BY c.amount`)
+        .bind(id)
+        .all();
+    expect(children.results).toEqual([{ amount: -750 }, { amount: -750 }]);
+  });
+
   it('posts fixed-percent and remainder splits with rounding', () => {
     expect(
       planScheduledSplits(
@@ -202,7 +240,27 @@ describe('D1 schedules', () => {
             op: 'set-split-amount',
             options: {
               method: 'formula',
-              formula: '=-1000',
+              formula: '=-10',
+              splitIndex: 1,
+            },
+          },
+          {
+            op: 'set-split-amount',
+            options: { method: 'remainder', splitIndex: 2 },
+          },
+        ],
+        'schedule-1',
+        -1500,
+      )?.map(split => split.amount),
+    ).toEqual([-1000, -500]);
+    expect(
+      planScheduledSplits(
+        [
+          {
+            op: 'set-split-amount',
+            options: {
+              method: 'formula',
+              formula: '=1/0',
               splitIndex: 1,
             },
           },

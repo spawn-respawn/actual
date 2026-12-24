@@ -99,6 +99,40 @@ describe('typed D1 transaction reads', () => {
     ]);
   });
 
+  it('computes sum, average, min, max, and count aggregates', async () => {
+    expect(
+      await readTransactions(DB, {
+        ...register,
+        operation: 'totals',
+        splits: 'leaves',
+        dimensions: [],
+        fields: [],
+        aggregates: [
+          { op: 'sum', field: 'amount' },
+          { op: 'avg', field: 'amount' },
+          { op: 'min', field: 'amount' },
+          { op: 'max', field: 'amount' },
+          { op: 'count', field: '*' },
+        ],
+        where: {
+          kind: 'all',
+          items: [
+            comparison('month', 'gte', '2026-10-01'),
+            comparison('month', 'lt', '2026-11-01'),
+          ],
+        },
+      }),
+    ).toEqual([
+      {
+        __agg0: -100,
+        __agg1: -100,
+        __agg2: -100,
+        __agg3: -100,
+        __agg4: 1,
+      },
+    ]);
+  });
+
   it('resolves transfer payee mappings and combines regex and SQL filters', async () => {
     expect(
       await readTransactions(DB, {

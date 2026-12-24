@@ -4,6 +4,8 @@ import type {
   RuleEntity,
 } from '@actual-app/core/types/models/rule';
 
+import { executeSetRuleAction } from '#server/budget/formula';
+
 type StoredRule = Record<string, unknown>;
 
 const internalToPublic: Record<string, string> = {
@@ -673,37 +675,40 @@ function compareValue(
 function applyAction(
   action: RuleActionEntity,
   transaction: Record<string, unknown>,
-) {
+): string[] {
   switch (action.op) {
     case 'set': {
       const field = action.field;
-      if (!field || action.options?.formula || action.options?.template) break;
+      if (!field) return [];
+      if (action.options?.formula || action.options?.template) {
+        return executeSetRuleAction(action, transaction);
+      }
       if (field === 'payee_name') {
         transaction.payee_name = action.value;
         transaction.payee = 'new';
       } else {
         transaction[field] = action.value;
       }
-      break;
+      return [];
     }
     case 'prepend-notes':
       transaction.notes = transaction.notes
         ? `${String(action.value)}${String(transaction.notes)}`
         : action.value;
-      break;
+      return [];
     case 'append-notes':
       transaction.notes = transaction.notes
         ? `${String(transaction.notes)}${String(action.value)}`
         : action.value;
-      break;
+      return [];
     case 'delete-transaction':
       transaction.tombstone = 1;
-      break;
+      return [];
     case 'link-schedule':
       transaction.schedule = action.value;
-      break;
+      return [];
     default:
-      break;
+      return [];
   }
 }
 
@@ -801,11 +806,7 @@ export async function applyRuleActions(
     if (typeof transaction.id !== 'string') continue;
     const changes = { ...transaction };
     for (const action of actions) {
-      if (action.op === 'set' && action.options?.formula) {
-        errors.push(`Formula actions are not supported in D1 rules yet`);
-        continue;
-      }
-      applyAction(action, changes);
+      errors.push(...applyAction(action, changes));
     }
     const categoryChanged =
       JSON.stringify(changes.category) !== JSON.stringify(transaction.category);
