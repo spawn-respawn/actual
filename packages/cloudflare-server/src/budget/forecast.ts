@@ -4,6 +4,7 @@ import { parseBudgetMonth, readBudgetMonth } from '#server/budget/budget-month';
 import { parseLedgerDate } from '#server/budget/ledger-transfers';
 import { runRules } from '#server/budget/rule-management';
 import { nextOccurrence } from '#server/budget/schedule-post';
+import { readForecastTransactions } from '#server/budget/transaction-reads';
 import { BudgetMutationError } from '#server/hosted-errors';
 
 function scheduledAmount(value: unknown): number {
@@ -380,44 +381,6 @@ function matchesConditions(
       );
 }
 
-async function loadTransactions(
-  db: D1Database,
-  accountIds: string[] | undefined,
-) {
-  if (accountIds !== undefined && accountIds.length === 0) return [];
-  const { results } = await db
-    .prepare(
-      `SELECT id, account_id AS account, payee_id AS payee,
-        category_id AS category, amount, date, notes, cleared, reconciled,
-        imported_description AS imported_payee, financial_id AS imported_id,
-        is_parent, is_child, transferred_id AS transfer_id, schedule, tombstone
-       FROM budget_transactions
-       WHERE tombstone = 0 AND pending = 0 AND is_child = 0 AND date IS NOT NULL
-       ORDER BY date, id`,
-    )
-    .all<Record<string, unknown>>();
-  return results
-    .filter(row => !accountIds || accountIds.includes(String(row.account)))
-    .map(row => ({
-      id: String(row.id),
-      account: String(row.account),
-      payee: row.payee == null ? null : String(row.payee),
-      category: row.category == null ? null : String(row.category),
-      amount: Number(row.amount ?? 0),
-      date: isoDate(Number(row.date)),
-      notes: row.notes == null ? null : String(row.notes),
-      cleared: Boolean(row.cleared),
-      reconciled: Boolean(row.reconciled),
-      imported_payee:
-        row.imported_payee == null ? null : String(row.imported_payee),
-      imported_id: row.imported_id == null ? null : String(row.imported_id),
-      is_parent: Boolean(row.is_parent),
-      is_child: Boolean(row.is_child),
-      transfer_id: row.transfer_id == null ? null : String(row.transfer_id),
-      schedule: row.schedule == null ? null : String(row.schedule),
-    })) satisfies PublicTransaction[];
-}
-
 async function loadSchedules(db: D1Database): Promise<Schedule[]> {
   const { results } = await db
     .prepare(
@@ -768,7 +731,7 @@ async function generateSchedulesForecast(
     return emptyForecast(context);
   }
   const transactions = (
-    await loadTransactions(
+    await readForecastTransactions(
       db,
       selectedAccounts.map(a => a.id),
     )

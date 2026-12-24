@@ -3,10 +3,10 @@ import type { APIRoute } from 'astro';
 import { json, ownerRoute } from '#astro/owner-route';
 import {
   parseActivityPage,
-  readBudgetActivity,
   validActivityCategory,
 } from '#server/budget/budget-activity';
 import { parseBudgetMonth } from '#server/budget/budget-month';
+import { readBudgetActivity } from '#server/budget/transaction-reads';
 
 export const GET: APIRoute = ownerRoute(async ({ url }, DB) => {
   const month = parseBudgetMonth(url.searchParams.get('month'));

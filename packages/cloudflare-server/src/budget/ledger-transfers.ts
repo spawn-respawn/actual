@@ -1,41 +1,5 @@
 import { registerBatch } from '#server/budget/ledger-undo';
-
-export async function readLedgerTransfer(
-  db: D1Database,
-  id: string,
-  account: string | null,
-) {
-  return db
-    .prepare(`SELECT t.id, other.id AS pairedId, t.date, t.amount, a.name AS account,
-      b.name AS pairedAccount, a.id AS accountId, b.id AS pairedAccountId,
-      CASE WHEN a.offbudget = 0 THEN t.category_id ELSE other.category_id END AS category,
-      COALESCE(t.notes, '') AS notes, r.revision
-    FROM budget_transactions t
-    JOIN budget_transactions other ON other.id = t.transferred_id AND other.transferred_id = t.id
-    JOIN budget_accounts a ON a.id = t.account_id AND a.tombstone = 0 AND a.closed = 0
-    JOIN budget_accounts b ON b.id = other.account_id AND b.tombstone = 0 AND b.closed = 0
-    JOIN budget_revisions r ON r.id = 'hosted-budget'
-    WHERE t.id = ?1 AND (?2 IS NULL OR t.account_id = ?2)
-      AND a.id != b.id AND t.amount != 0 AND t.amount = -other.amount
-      AND t.tombstone = 0 AND t.pending = 0 AND t.reconciled = 0
-      AND other.tombstone = 0 AND other.pending = 0 AND other.reconciled = 0
-      AND t.is_parent = 0 AND t.is_child = 0 AND t.starting_balance_flag = 0
-      AND other.is_parent = 0 AND other.is_child = 0 AND other.starting_balance_flag = 0`)
-    .bind(id, account)
-    .first<{
-      id: string;
-      pairedId: string;
-      date: number | null;
-      amount: number;
-      account: string;
-      pairedAccount: string;
-      accountId: string;
-      pairedAccountId: string;
-      category: string | null;
-      notes: string;
-      revision: number;
-    }>();
-}
+import { readLedgerTransfer } from '#server/budget/transaction-reads';
 
 export function parseLedgerDate(value: FormDataEntryValue | null) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {

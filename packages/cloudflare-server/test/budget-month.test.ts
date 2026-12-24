@@ -4,7 +4,6 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { applyBudgetAction } from '../src/budget/budget-actions';
-import { readBudgetActivity } from '../src/budget/budget-activity';
 import {
   parseAllocationEdit,
   setBudgetAllocation,
@@ -32,13 +31,16 @@ import {
 } from '../src/budget/ledger-splits';
 import {
   createLedgerTransfer,
-  readLedgerTransfer,
   updateLedgerTransfer,
 } from '../src/budget/ledger-transfers';
 import { readLedgerUndo, undoLedgerChange } from '../src/budget/ledger-undo';
 import { importRegisterStatement } from '../src/budget/register-statement';
 import { changeRegisterTransactions } from '../src/budget/register-transactions';
 import { changeTags, listTags } from '../src/budget/tag-management';
+import {
+  readBudgetActivity,
+  readLedgerTransfer,
+} from '../src/budget/transaction-reads';
 
 // The pool provides DB and the test migration data through runtime bindings.
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {

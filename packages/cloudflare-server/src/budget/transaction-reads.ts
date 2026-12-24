@@ -1,3 +1,4 @@
+import { monthEnd } from '#server/budget/budget-activity';
 import type {
   TransactionField,
   TransactionPredicate,
@@ -257,6 +258,249 @@ function decodeRows(rows: readonly TransactionReadRow[]) {
     }
     return row;
   });
+}
+
+export type RegisterReadKind = 'rows' | 'sum' | 'count';
+
+export type RegisterReadQuery = {
+  kind: RegisterReadKind;
+  account: string | null;
+  id: string | null;
+  offbudget: number | null;
+  closed: number | null;
+  cleared: number | null;
+  reconciled: number | null;
+  search: string;
+  limit: number;
+  offset: number;
+  uncategorized: boolean;
+};
+
+export type RegisterReadRow = Record<string, unknown>;
+
+export async function readRegister(
+  db: D1Database,
+  query: RegisterReadQuery,
+): Promise<number | RegisterReadRow[]> {
+  const results = await runD1Query<Record<string, unknown>>(
+    db,
+    `WITH matched AS (
+        SELECT t.id, t.date, t.sort_order, t.amount
+        ${source}
+        WHERE t.tombstone = 0 AND t.pending = 0 AND t.is_child = 0 AND t.date IS NOT NULL
+          AND a.tombstone = 0
+          AND (?1 IS NULL OR t.account_id = ?1)
+          AND (?11 IS NULL OR t.id = ?11)
+          AND (?2 IS NULL OR a.offbudget = ?2)
+          AND (?3 IS NULL OR a.closed = ?3)
+          AND (?4 IS NULL OR t.cleared = ?4)
+          AND (?5 IS NULL OR t.reconciled = ?5)
+          AND (?10 = 0 OR (a.offbudget = 0 AND t.category_id IS NULL AND t.is_parent = 0 AND
+            (${transfer} IS NULL OR pa.offbudget = 1)))
+          AND (?6 = '' OR instr(lower(coalesce(p.name, pa.name, t.description, t.imported_description, '')), lower(?6)) > 0
+            OR instr(lower(coalesce(t.notes, '')), lower(?6)) > 0
+            OR instr(lower(coalesce(c.name, '')), lower(?6)) > 0
+            OR instr(lower(a.name), lower(?6)) > 0)
+      ), roots AS (
+        SELECT id, date, sort_order FROM matched WHERE ?9 = 'rows'
+        ORDER BY date DESC, sort_order DESC, id DESC LIMIT ?7 OFFSET ?8
+      ), register AS (
+        SELECT NULL AS total, roots.date AS root_date, roots.sort_order AS root_order, roots.id AS root_id,
+          t.id, t.date, t.account_id AS account, t.payee_id AS payee, t.category_id AS category,
+          t.amount, t.notes, t.imported_description AS imported_payee, t.sort_order, t.is_parent, t.is_child,
+          t.parent_id, t.cleared, t.reconciled, t.starting_balance_flag, t.transferred_id AS transfer_id
+        FROM roots JOIN budget_transactions t ON t.id = roots.id
+          OR (t.parent_id = roots.id AND t.is_child = 1 AND t.tombstone = 0)
+      )
+      SELECT * FROM register
+      UNION ALL
+      SELECT CASE WHEN ?9 = 'sum' THEN COALESCE(SUM(amount), 0) ELSE COUNT(*) END,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+      FROM matched HAVING ?9 != 'rows'
+      ORDER BY root_date DESC, root_order DESC, root_id DESC, is_child, sort_order, id`,
+    [
+      query.account,
+      query.offbudget,
+      query.closed,
+      query.cleared,
+      query.reconciled,
+      query.search,
+      query.limit,
+      query.offset,
+      query.kind,
+      Number(query.uncategorized),
+      query.id,
+    ],
+  );
+  if (query.kind !== 'rows') return Number(results[0]?.total ?? 0);
+  return results.map(
+    ({
+      total: _total,
+      root_date: _date,
+      root_order: _order,
+      root_id: _id,
+      ...row
+    }) => row,
+  );
+}
+
+export type ForecastTransaction = {
+  id: string;
+  account: string;
+  payee: string | null;
+  category: string | null;
+  amount: number;
+  date: string;
+  notes: string | null;
+  cleared: boolean;
+  reconciled: boolean;
+  imported_payee: string | null;
+  imported_id: string | null;
+  is_parent: boolean;
+  is_child: boolean;
+  transfer_id: string | null;
+  schedule: string | null;
+};
+
+function isoDate(value: number) {
+  const text = String(value);
+  return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+}
+
+export async function readForecastTransactions(
+  db: D1Database,
+  accountIds?: readonly string[],
+): Promise<ForecastTransaction[]> {
+  if (accountIds !== undefined && accountIds.length === 0) return [];
+  const rows = await runD1Query<Record<string, unknown>>(
+    db,
+    `SELECT t.id, t.account_id AS account, t.payee_id AS payee,
+       t.category_id AS category, t.amount, t.date, t.notes, t.cleared, t.reconciled,
+       t.imported_description AS imported_payee, t.financial_id AS imported_id,
+       t.is_parent, t.is_child, t.transferred_id AS transfer_id, t.schedule
+     ${source}
+     WHERE t.tombstone = 0 AND t.pending = 0 AND t.is_child = 0 AND t.date IS NOT NULL
+     ORDER BY t.date, t.id`,
+  );
+  return rows
+    .filter(row => !accountIds || accountIds.includes(String(row.account)))
+    .map(row => ({
+      id: String(row.id),
+      account: String(row.account),
+      payee: row.payee == null ? null : String(row.payee),
+      category: row.category == null ? null : String(row.category),
+      amount: Number(row.amount ?? 0),
+      date: isoDate(Number(row.date)),
+      notes: row.notes == null ? null : String(row.notes),
+      cleared: Boolean(row.cleared),
+      reconciled: Boolean(row.reconciled),
+      imported_payee:
+        row.imported_payee == null ? null : String(row.imported_payee),
+      imported_id: row.imported_id == null ? null : String(row.imported_id),
+      is_parent: Boolean(row.is_parent),
+      is_child: Boolean(row.is_child),
+      transfer_id: row.transfer_id == null ? null : String(row.transfer_id),
+      schedule: row.schedule == null ? null : String(row.schedule),
+    }));
+}
+
+export type ActivityTransaction = {
+  id: string;
+  date: number;
+  amount: number;
+  notes: string | null;
+  isSplit: number;
+  account: string;
+  accountId: string;
+  payee: string | null;
+};
+
+export type BudgetActivityPage = {
+  id: string;
+  name: string;
+  count: number;
+  amount: number;
+  page: number;
+  hasNext: boolean;
+  transactions: ActivityTransaction[];
+};
+
+export async function readBudgetActivity(
+  db: D1Database,
+  month: number,
+  category: string,
+  page: number,
+): Promise<BudgetActivityPage | null> {
+  const start = month * 100 + 1;
+  const end = monthEnd(month);
+  const pageSize = 50;
+  const [summary, rows] = await db.batch([
+    db
+      .prepare(`SELECT c.id, c.name, COUNT(activity.id) AS count, COALESCE(SUM(activity.amount), 0) AS amount
+      FROM budget_categories c JOIN budget_category_groups g ON g.id = c.category_group_id AND g.tombstone = 0
+      LEFT JOIN budget_activity activity ON activity.category = c.id AND activity.date BETWEEN ?1 AND ?2
+      WHERE c.id = ?3 AND c.tombstone = 0 GROUP BY c.id`)
+      .bind(start, end, category),
+    db
+      .prepare(`SELECT t.id, t.date, t.amount, t.notes, t.isSplit, t.account, t.account_id AS accountId,
+        COALESCE(p.name, transfer.name, t.description, t.imported_description) AS payee
+      FROM budget_activity t
+      LEFT JOIN budget_payees p ON p.id = t.payee_id
+      LEFT JOIN budget_accounts transfer ON transfer.id = p.transfer_acct
+      WHERE t.category = ?3 AND t.date BETWEEN ?1 AND ?2
+      ORDER BY t.date DESC, t.id DESC LIMIT ?4 OFFSET ?5`)
+      .bind(start, end, category, pageSize, (page - 1) * pageSize),
+  ]);
+  const [details] = summary.results as {
+    id: string;
+    name: string;
+    count: number;
+    amount: number;
+  }[];
+  if (!details) return null;
+  return {
+    ...details,
+    page,
+    hasNext: page * pageSize < details.count,
+    transactions: rows.results as ActivityTransaction[],
+  };
+}
+
+export async function readLedgerTransfer(
+  db: D1Database,
+  id: string,
+  account: string | null,
+) {
+  return db
+    .prepare(`SELECT t.id, other.id AS pairedId, t.date, t.amount, a.name AS account,
+      b.name AS pairedAccount, a.id AS accountId, b.id AS pairedAccountId,
+      CASE WHEN a.offbudget = 0 THEN t.category_id ELSE other.category_id END AS category,
+      COALESCE(t.notes, '') AS notes, r.revision
+    FROM budget_transactions t
+    JOIN budget_transactions other ON other.id = t.transferred_id AND other.transferred_id = t.id
+    JOIN budget_accounts a ON a.id = t.account_id AND a.tombstone = 0 AND a.closed = 0
+    JOIN budget_accounts b ON b.id = other.account_id AND b.tombstone = 0 AND b.closed = 0
+    JOIN budget_revisions r ON r.id = 'hosted-budget'
+    WHERE t.id = ?1 AND (?2 IS NULL OR t.account_id = ?2)
+      AND a.id != b.id AND t.amount != 0 AND t.amount = -other.amount
+      AND t.tombstone = 0 AND t.pending = 0 AND t.reconciled = 0
+      AND other.tombstone = 0 AND other.pending = 0 AND other.reconciled = 0
+      AND t.is_parent = 0 AND t.is_child = 0 AND t.starting_balance_flag = 0
+      AND other.is_parent = 0 AND other.is_child = 0 AND other.starting_balance_flag = 0`)
+    .bind(id, account)
+    .first<{
+      id: string;
+      pairedId: string;
+      date: number | null;
+      amount: number;
+      account: string;
+      pairedAccount: string;
+      accountId: string;
+      pairedAccountId: string;
+      category: string | null;
+      notes: string;
+      revision: number;
+    }>();
 }
 
 export async function readTransactions(

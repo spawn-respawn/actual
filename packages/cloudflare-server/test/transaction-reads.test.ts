@@ -5,7 +5,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { TransactionReadSpec } from '../src/budget/transaction-read-spec';
 import type { TransactionPredicate } from '../src/budget/transaction-read-spec';
-import { readTransactions } from '../src/budget/transaction-reads';
+import {
+  readForecastTransactions,
+  readRegister,
+  readTransactions,
+} from '../src/budget/transaction-reads';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
   DB: D1Database;
@@ -131,5 +135,29 @@ describe('typed D1 transaction reads', () => {
         where: comparison('account', 'in', ["checking' OR 1=1"]),
       }),
     ).toEqual([]);
+  });
+
+  it('reads legacy register rows and totals through the transaction module', async () => {
+    const base = {
+      kind: 'rows' as const,
+      account: 'checking',
+      id: null,
+      offbudget: null,
+      closed: null,
+      cleared: null,
+      reconciled: null,
+      search: '',
+      limit: 10,
+      offset: 0,
+      uncategorized: false,
+    };
+    expect(await readRegister(DB, base)).toHaveLength(5);
+    expect(await readRegister(DB, { ...base, kind: 'count' })).toBe(3);
+    expect(await readRegister(DB, { ...base, kind: 'sum' })).toBe(-300);
+  });
+
+  it('reads forecast transactions through the transaction module', async () => {
+    const rows = await readForecastTransactions(DB, ['checking']);
+    expect(rows.map(row => row.id)).toEqual(['a', 'parent', 'b']);
   });
 });
