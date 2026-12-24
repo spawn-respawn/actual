@@ -4,6 +4,7 @@ import { parseBudgetMonth, readBudgetMonth } from '#server/budget/budget-month';
 import { parseLedgerDate } from '#server/budget/ledger-transfers';
 import { runRules } from '#server/budget/rule-management';
 import { nextOccurrence } from '#server/budget/schedule-post';
+import { BudgetMutationError } from '#server/hosted-errors';
 
 function scheduledAmount(value: unknown): number {
   if (typeof value === 'number') return value;
@@ -896,9 +897,10 @@ async function generateTrackingForecast(
     )
     .first<{ value: string | null }>();
   if (preference?.value !== 'tracking') {
-    throw new Error(
-      'Tracking budget forecasts require a Tracking Budget file.',
-    );
+    throw new BudgetMutationError({
+      kind: 'invalid',
+      message: 'Tracking budget forecasts require a Tracking Budget file.',
+    });
   }
   const context = buildDateContext(
     typeof args.startDate === 'string' ? args.startDate : undefined,

@@ -2,6 +2,10 @@ import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
 import { moveRegisterTransaction } from '#server/budget/register-maintenance';
+import {
+  BudgetMutationError,
+  mutationErrorStatus,
+} from '#server/hosted-errors';
 
 export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
@@ -12,13 +16,11 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
     await moveRegisterTransaction(DB, input as Record<string, unknown>);
     return Response.json({ ok: true });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      /^(Invalid transaction move|Transaction |Account |Transaction not found)/.test(
-        error.message,
-      )
-    ) {
-      return Response.json({ error: error.message }, { status: 400 });
+    if (error instanceof BudgetMutationError) {
+      return Response.json(
+        { error: error.message },
+        { status: mutationErrorStatus(error) },
+      );
     }
     return new Response(null, { status: 500 });
   }

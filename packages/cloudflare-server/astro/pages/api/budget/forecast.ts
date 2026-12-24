@@ -2,6 +2,10 @@ import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
 import { generateD1Forecast } from '#server/budget/forecast';
+import {
+  BudgetMutationError,
+  mutationErrorStatus,
+} from '#server/hosted-errors';
 
 export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const input: unknown = await context.request.json().catch(() => null);
@@ -14,11 +18,11 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.startsWith('Tracking budget forecasts require')
-    ) {
-      return Response.json({ error: error.message }, { status: 400 });
+    if (error instanceof BudgetMutationError) {
+      return Response.json(
+        { error: error.message },
+        { status: mutationErrorStatus(error) },
+      );
     }
     return new Response(null, { status: 500 });
   }

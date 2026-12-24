@@ -16,6 +16,7 @@ import type {
   Hold,
   Mode,
 } from '#server/budget/budget-domain';
+import { BudgetMutationError } from '#server/hosted-errors';
 
 export type StateCategory = {
   id: string;
@@ -464,7 +465,10 @@ export class BudgetTemplateState {
 
   setBudget(categoryId: string, month: string, amount: number) {
     if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.round(amount))) {
-      throw new Error('Invalid budget amount');
+      throw new BudgetMutationError({
+        kind: 'invalid',
+        message: 'Invalid budget amount',
+      });
     }
     const target = monthNumber(month);
     const value = Math.round(amount);

@@ -5,6 +5,7 @@ import type {
 import { parseLedgerDate } from '#server/budget/ledger-transfers';
 import { changeRegisterTransactions } from '#server/budget/register-transactions';
 import { runRules } from '#server/budget/rule-management';
+import { BudgetMutationError } from '#server/hosted-errors';
 
 const PAYEE_NAME_NORMALIZATIONS = ['original', 'title-case'] as const;
 type PayeeNameNormalization = (typeof PAYEE_NAME_NORMALIZATIONS)[number];
@@ -125,7 +126,10 @@ export async function importRegisterStatement(
           )
         ? (normalizationInput as PayeeNameNormalization)
         : (() => {
-            throw new Error('Invalid payee name normalization');
+            throw new BudgetMutationError({
+              kind: 'invalid',
+              message: 'Invalid payee name normalization',
+            });
           })();
   const defaultCleared =
     typeof defaultClearedInput === 'boolean' ? defaultClearedInput : true;

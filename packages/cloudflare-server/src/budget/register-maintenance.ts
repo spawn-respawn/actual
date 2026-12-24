@@ -1,6 +1,11 @@
 import type { TransactionUpdate } from '#server/budget/budget-repository';
 import { registerBatch } from '#server/budget/ledger-undo';
 import { changeRegisterTransactions } from '#server/budget/register-transactions';
+import { BudgetMutationError } from '#server/hosted-errors';
+
+function invalid(message: string): never {
+  throw new BudgetMutationError({ kind: 'invalid', message });
+}
 
 const TRANSACTION_SORT_INCREMENT = 1024;
 const SORT_INCREMENT = 16384;
@@ -83,7 +88,7 @@ export async function moveRegisterTransaction(
     !id ||
     !accountId
   ) {
-    throw new Error('Invalid transaction move');
+    throw invalid('Invalid transaction move');
   }
   const transaction = await db
     .prepare(
@@ -99,11 +104,9 @@ export async function moveRegisterTransaction(
       parent_id: string | null;
       sort_order: number;
     }>();
-  if (!transaction) throw new Error(`Transaction not found: ${id}`);
+  if (!transaction) throw invalid(`Transaction not found: ${id}`);
   if (transaction.account_id !== accountId) {
-    throw new Error(
-      `Transaction ${id} does not belong to account ${accountId}`,
-    );
+    throw invalid(`Transaction ${id} does not belong to account ${accountId}`);
   }
   const isChild = Boolean(transaction.is_child && transaction.parent_id);
   const { results: candidates } = await db
@@ -218,7 +221,7 @@ export async function mergeRegisterTransactions(db: D1Database, ids: unknown) {
     ids.some(id => typeof id !== 'string' || !id) ||
     ids[0] === ids[1]
   ) {
-    throw new Error('Merging requires exactly two distinct transactions');
+    throw invalid('Merging requires exactly two distinct transactions');
   }
   const [firstId, secondId] = ids as [string, string];
   const { results } = await db
@@ -231,16 +234,16 @@ export async function mergeRegisterTransactions(db: D1Database, ids: unknown) {
   const a = rows.get(firstId);
   const b = rows.get(secondId);
   if (!a || !b) {
-    throw new Error('One of the provided transactions does not exist');
+    throw invalid('One of the provided transactions does not exist');
   }
   if (a.account_id !== b.account_id) {
-    throw new Error('Cannot merge transactions from different accounts');
+    throw invalid('Cannot merge transactions from different accounts');
   }
   if (a.amount !== b.amount) {
-    throw new Error('Cannot merge transactions with different amounts');
+    throw invalid('Cannot merge transactions with different amounts');
   }
   if (a.transferred_id && b.transferred_id && a.payee_id !== b.payee_id) {
-    throw new Error('Cannot merge transfers to different accounts');
+    throw invalid('Cannot merge transfers to different accounts');
   }
 
   let keep = a;
@@ -313,7 +316,7 @@ export async function moveScheduleOrder(
     .all<SortRow>();
   const items = results as SortRow[];
   if (!items.some(item => item.id === id)) {
-    throw new Error('Schedule not found');
+    throw invalid('Schedule not found');
   }
   const { sort_order: newSortOrder, updates } = shoveSortOrdersDescending(
     items,

@@ -9,6 +9,7 @@ import type {
   CategoryAutomation,
   CleanupRule,
 } from '#server/budget/budget-automation-schema';
+import { BudgetMutationError } from '#server/hosted-errors';
 
 const decodeFunding = Schema.decodeUnknownEither(FundingTemplates);
 const decodeCleanup = Schema.decodeUnknownEither(CleanupRules);
@@ -17,10 +18,21 @@ const decodeSettings = Schema.decodeUnknownEither(
   Schema.Struct({ source: Schema.String }),
 );
 
-function readJson(value: string | null, fallback: unknown): unknown {
+type StoredAutomationJson =
+  | null
+  | boolean
+  | number
+  | string
+  | StoredAutomationJson[]
+  | { [key: string]: StoredAutomationJson };
+
+function readJson(
+  value: string | null,
+  fallback: StoredAutomationJson,
+): StoredAutomationJson | undefined {
   if (value == null) return fallback;
   try {
-    return JSON.parse(value);
+    return JSON.parse(value) as StoredAutomationJson;
   } catch {
     return undefined;
   }
@@ -42,7 +54,10 @@ export async function getCategoryAutomation(db: D1Database, id: string) {
   const templates = decodeFunding(readJson(row.goal_def, []));
   const cleanup = decodeCleanup(readJson(row.cleanup_def, []));
   if (Either.isLeft(templates) || Either.isLeft(cleanup)) {
-    throw new Error('Invalid stored category automation');
+    throw new BudgetMutationError({
+      kind: 'invalid',
+      message: 'Invalid stored category automation',
+    });
   }
   return {
     id,

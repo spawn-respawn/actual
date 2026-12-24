@@ -25,6 +25,11 @@ import type {
   LoadedSchedule,
   StateCategory,
 } from '#server/budget/budget-template-state';
+import { BudgetMutationError } from '#server/hosted-errors';
+
+function invalidTemplate(message: string): never {
+  throw new BudgetMutationError({ kind: 'invalid', message });
+}
 
 export type TemplateNotification = {
   type?: 'message' | 'warning' | 'error';
@@ -148,16 +153,18 @@ function checkByAndScheduleAndSpend(
     if (template.type !== 'schedule') continue;
     if (template.scheduleId) {
       if (!scheduleIds.has(template.scheduleId)) {
-        throw new Error(
+        throw invalidTemplate(
           `Schedule ${template.name ?? template.scheduleId} does not exist`,
         );
       }
     } else if (template.name) {
       if (!scheduleNames.has(template.name.trim())) {
-        throw new Error(`Schedule ${template.name.trim()} does not exist`);
+        throw invalidTemplate(
+          `Schedule ${template.name.trim()} does not exist`,
+        );
       }
     } else {
-      throw new Error('Schedule template has no scheduleId or name');
+      throw invalidTemplate('Schedule template has no scheduleId or name');
     }
   }
   const lowestPriority = Math.min(
@@ -170,7 +177,7 @@ function checkByAndScheduleAndSpend(
       (template.type === 'schedule' || template.type === 'by') &&
       template.priority !== lowestPriority
     ) {
-      throw new Error(
+      throw invalidTemplate(
         `Schedule and By templates must be the same priority level. Fix by setting all Schedule and By templates to priority level ${lowestPriority}`,
       );
     }
@@ -179,7 +186,7 @@ function checkByAndScheduleAndSpend(
     if (template.type !== 'by' && template.type !== 'spend') continue;
     const range = differenceInCalendarMonths(template.month, month);
     if (range < 0 && !(template.repeat || template.annual)) {
-      throw new Error(
+      throw invalidTemplate(
         'Target month has passed, remove or update the target month',
       );
     }
@@ -203,7 +210,7 @@ function checkPercentage(
     const raw = template.category;
     const lowered = raw.toLowerCase();
     if (special.has(lowered) || names.has(lowered) || ids.has(raw)) continue;
-    throw new Error(
+    throw invalidTemplate(
       `Category "${raw}" is not found in available income categories`,
     );
   }
@@ -347,7 +354,7 @@ export class TemplateContext {
             : null;
       if (!limitDef) continue;
       if (this.limitCheck) {
-        throw new Error('Only one `up to` allowed per category');
+        throw invalidTemplate('Only one `up to` allowed per category');
       }
       if (limitDef.period === 'daily') {
         const numDays = differenceInCalendarDays(
@@ -358,7 +365,9 @@ export class TemplateContext {
           roundToInt(limitDef.amount, this.currencyDecimals) * numDays;
       } else if (limitDef.period === 'weekly') {
         if (!limitDef.start) {
-          throw new Error('Weekly limit requires a start date (YYYY-MM-DD)');
+          throw invalidTemplate(
+            'Weekly limit requires a start date (YYYY-MM-DD)',
+          );
         }
         const nextMonthValue = nextMonth(this.month);
         let week = limitDef.start;
@@ -370,7 +379,7 @@ export class TemplateContext {
       } else if (limitDef.period === 'monthly') {
         this.limitAmount = roundToInt(limitDef.amount, this.currencyDecimals);
       } else {
-        throw new Error('Invalid limit period. Check template syntax');
+        throw invalidTemplate('Invalid limit period. Check template syntax');
       }
       this.limitCheck = true;
       this.limitHold = Boolean(limitDef.hold);
@@ -391,13 +400,13 @@ export class TemplateContext {
 
   private checkSpend() {
     if (this.templates.filter(t => t.type === 'spend').length > 1) {
-      throw new Error('Only one spend template is allowed per category');
+      throw invalidTemplate('Only one spend template is allowed per category');
     }
   }
 
   private checkGoal() {
     if (this.goals.length > 1) {
-      throw new Error('Only one #goal is allowed per category');
+      throw invalidTemplate('Only one #goal is allowed per category');
     }
   }
 
@@ -480,7 +489,9 @@ export class TemplateContext {
         case 'year':
           return addMonthsToDay(value, count * 12);
         default:
-          throw new Error(`Unrecognized periodic period: ${String(period)}`);
+          throw invalidTemplate(
+            `Unrecognized periodic period: ${String(period)}`,
+          );
       }
     };
     while (this.month > date) {
@@ -560,7 +571,7 @@ export class TemplateContext {
           (category.id === source || category.name.toLowerCase() === lowered),
       );
       if (!incomeCategory) {
-        throw new Error(
+        throw invalidTemplate(
           `Income category "${source}" not found for percentage template`,
         );
       }

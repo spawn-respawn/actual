@@ -24,8 +24,10 @@ import { D1Repository } from '#server/d1-repository';
 import { runD1Query } from '#server/effect-d1';
 import { handleFilesRequest } from '#server/files/files-api';
 import {
+  BudgetMutationError,
   HostedPayloadTooLarge,
   InvalidHostedRequest,
+  mutationErrorStatus,
   RevisionConflict,
 } from '#server/hosted-errors';
 import { JsonObject } from '#server/hosted-schema';
@@ -47,6 +49,10 @@ import { applySecurityHeaders } from '#server/ops/security-headers';
 import { handleSyncProtocol } from '#server/sync/sync-api';
 
 const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
+
+function invalidRequest(message: string): never {
+  throw new InvalidHostedRequest({ message });
+}
 const isRequestObject = Schema.is(JsonObject);
 const isImportId = Schema.is(Schema.NonEmptyString);
 const isSnapshotKey = Schema.is(
@@ -257,7 +263,7 @@ async function handleBudgetRequest(
       const body = await object.text();
       const checksum = await sha256(body);
       if (object.customMetadata?.checksum !== checksum) {
-        throw new Error('Import snapshot checksum verification failed');
+        throw invalidRequest('Import snapshot checksum verification failed');
       }
       const snapshot = parseSnapshot(JSON.parse(body));
       return Response.json({
@@ -343,29 +349,11 @@ async function handleBudgetRequest(
       recordFailure('revision_conflict');
       return Response.json({ error: error.message }, { status: 409 });
     }
-    if (error instanceof Error && error.message.startsWith('Transaction')) {
-      return Response.json({ error: error.message }, { status: 400 });
-    }
-    if (error instanceof Error && error.message.startsWith('Entity')) {
-      return Response.json({ error: error.message }, { status: 400 });
-    }
-    if (error instanceof Error && error.message.startsWith('Revision')) {
-      return Response.json({ error: error.message }, { status: 409 });
-    }
-    if (error instanceof Error && error.message.startsWith('Import')) {
-      recordFailure('import_failure');
-      return Response.json({ error: error.message }, { status: 400 });
-    }
-    if (
-      error instanceof Error &&
-      /^(Transfer|Account|Category|Payee|Move|Cannot|Destination|Unsupported|Invalid)\b/.test(
-        error.message,
-      )
-    ) {
-      return Response.json({ error: error.message }, { status: 400 });
-    }
-    if (error instanceof Error && error.message.includes('must be')) {
-      return Response.json({ error: error.message }, { status: 400 });
+    if (error instanceof BudgetMutationError) {
+      return Response.json(
+        { error: error.message },
+        { status: mutationErrorStatus(error) },
+      );
     }
     // Do not log database errors or request data; they can contain budget data.
     logFailure({
@@ -411,18 +399,18 @@ async function rateLimitBudgetRequest(
 
 function parseTransactionChanges(value: unknown): TransactionChanges {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Transaction changes must be an object');
+    throw invalidRequest('Transaction changes must be an object');
   }
   const changes = value as TransactionChanges;
   if (
     changes.revision !== undefined &&
     (!Number.isSafeInteger(changes.revision) || changes.revision < 0)
   ) {
-    throw new Error('Revision must be a non-negative integer');
+    throw invalidRequest('Revision must be a non-negative integer');
   }
   for (const key of ['added', 'updated', 'deleted'] as const) {
     if (changes[key] !== undefined && !Array.isArray(changes[key])) {
-      throw new Error(`Transaction ${key} changes must be an array`);
+      throw invalidRequest(`Transaction ${key} changes must be an array`);
     }
   }
   const totalChanges =
@@ -430,21 +418,23 @@ function parseTransactionChanges(value: unknown): TransactionChanges {
     (changes.updated?.length ?? 0) +
     (changes.deleted?.length ?? 0);
   if (totalChanges > 90) {
-    throw new Error('Transaction batches must contain 90 changes or fewer');
+    throw invalidRequest(
+      'Transaction batches must contain 90 changes or fewer',
+    );
   }
   return changes;
 }
 
 function parseEntityChanges(value: unknown): BudgetEntityChanges {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Entity changes must be an object');
+    throw invalidRequest('Entity changes must be an object');
   }
   const changes = value as BudgetEntityChanges;
   if (
     changes.revision !== undefined &&
     (!Number.isSafeInteger(changes.revision) || changes.revision < 0)
   ) {
-    throw new Error('Revision must be a non-negative integer');
+    throw invalidRequest('Revision must be a non-negative integer');
   }
   const collections = [
     changes.accounts,
@@ -456,7 +446,7 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
     if (collection === undefined) continue;
     for (const key of ['added', 'updated', 'deleted'] as const) {
       if (collection[key] !== undefined && !Array.isArray(collection[key])) {
-        throw new Error('Entity changes must contain arrays');
+        throw invalidRequest('Entity changes must contain arrays');
       }
     }
   }
@@ -472,7 +462,7 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
       operation => operation !== undefined && !Array.isArray(operation),
     )
   ) {
-    throw new Error('Entity operations must be arrays');
+    throw invalidRequest('Entity operations must be arrays');
   }
   const operationCount = collections.reduce(
     (count, collection) =>
@@ -487,7 +477,7 @@ function parseEntityChanges(value: unknown): BudgetEntityChanges {
       (changes.accountCloses?.length ?? 0),
   );
   if (operationCount > 90) {
-    throw new Error('Entity batches must contain 90 changes or fewer');
+    throw invalidRequest('Entity batches must contain 90 changes or fewer');
   }
   return changes;
 }
@@ -499,7 +489,7 @@ function parseImportRequest(value: unknown): {
   replace: boolean;
 } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Import request must be an object');
+    throw invalidRequest('Import request must be an object');
   }
 
   const request = value as {
@@ -509,7 +499,7 @@ function parseImportRequest(value: unknown): {
     replace?: unknown;
   };
   if (typeof request.importId !== 'string' || request.importId.length < 1) {
-    throw new Error('Import id is required');
+    throw invalidRequest('Import id is required');
   }
   const tables: BudgetImportTable[] = [
     'accounts',
@@ -520,13 +510,13 @@ function parseImportRequest(value: unknown): {
     ...ADDITIONAL_BUDGET_TABLES,
   ];
   if (!tables.includes(request.table as BudgetImportTable)) {
-    throw new Error('Import table is not supported');
+    throw invalidRequest('Import table is not supported');
   }
   if (!Array.isArray(request.rows)) {
-    throw new Error('Import rows must be an array');
+    throw invalidRequest('Import rows must be an array');
   }
   if (request.rows.length > 90) {
-    throw new Error('Import batches must contain 90 rows or fewer');
+    throw invalidRequest('Import batches must contain 90 rows or fewer');
   }
 
   return {
@@ -615,7 +605,7 @@ function parseSnapshotRestoreRequest(value: unknown): { key: string } {
 
 function parseSnapshot(value: unknown): BudgetSnapshot {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Import snapshot must be an object');
+    throw invalidRequest('Import snapshot must be an object');
   }
   const snapshot = value as Record<string, unknown>;
   if (
@@ -628,7 +618,7 @@ function parseSnapshot(value: unknown): BudgetSnapshot {
     typeof snapshot.tables !== 'object' ||
     Array.isArray(snapshot.tables)
   ) {
-    throw new Error('Import snapshot shape is invalid');
+    throw invalidRequest('Import snapshot shape is invalid');
   }
   // SAFETY: the shape checks above reject non-object records before the
   // repository validates every imported row and relationship.
@@ -654,7 +644,7 @@ function transactionPath(pathname: string): string | null {
 
 function parseTransactionPatch(value: unknown): TransactionPatch {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Transaction update must be an object');
+    throw invalidRequest('Transaction update must be an object');
   }
 
   const allowed = new Set([
@@ -669,7 +659,7 @@ function parseTransactionPatch(value: unknown): TransactionPatch {
   ]);
   for (const property of Object.keys(value)) {
     if (!allowed.has(property)) {
-      throw new Error(`Unsupported transaction field: ${property}`);
+      throw invalidRequest(`Unsupported transaction field: ${property}`);
     }
   }
   return value as TransactionPatch;

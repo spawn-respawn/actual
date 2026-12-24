@@ -4,6 +4,11 @@ import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
 import { importRegisterStatement } from '#server/budget/register-statement';
+import {
+  BudgetMutationError,
+  mutationErrorStatus,
+  RevisionConflict,
+} from '#server/hosted-errors';
 
 export const POST: APIRoute = ownerRoute(async (context, DB) => {
   const parsing = context.url.searchParams.has('parse');
@@ -47,8 +52,11 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
         })
       : new Response(null, { status: 400 });
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Revision')) {
+    if (error instanceof RevisionConflict) {
       return new Response(null, { status: 409 });
+    }
+    if (error instanceof BudgetMutationError) {
+      return new Response(null, { status: mutationErrorStatus(error) });
     }
     return new Response(null, { status: 400 });
   }

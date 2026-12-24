@@ -1,3 +1,5 @@
+import { BudgetMutationError } from '#server/hosted-errors';
+
 type CoreTable = {
   name: string;
   staging: string;
@@ -415,7 +417,9 @@ async function assertNoViolation(
     .prepare(statement)
     .bind(...parameters)
     .first();
-  if (row !== null) throw new Error(message);
+  if (row !== null) {
+    throw new BudgetMutationError({ kind: 'invalid', message });
+  }
 }
 
 async function readPagedRows(

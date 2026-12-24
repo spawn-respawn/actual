@@ -1,4 +1,5 @@
 import { reassignBudgetCategories } from '#server/budget/category-reassignment';
+import { BudgetMutationError } from '#server/hosted-errors';
 
 type Entity = 'category' | 'group';
 type CategoryChange =
@@ -293,7 +294,10 @@ function categoryStatement(db: D1Database, change: CategoryChange, id: string) {
         change.operation === 'up' ? -1 : 1,
       );
     default:
-      throw new Error('Unknown category operation');
+      throw new BudgetMutationError({
+        kind: 'invalid',
+        message: 'Unknown category operation',
+      });
   }
 }
 

@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import { changeRegisterTransactions } from '#server/budget/register-transactions';
 import { applyRulesToAddedTransactions } from '#server/budget/rule-management';
 import { runD1Query, withD1Client } from '#server/effect-d1';
+import { BudgetMutationError, RevisionConflict } from '#server/hosted-errors';
 import { assertD1RowSize } from '#server/hosted-limits';
 import {
   hashDestinationBudget,
@@ -10,6 +11,10 @@ import {
   validateDestinationBudget,
   validateImportedBudget,
 } from '#server/import/import-verification';
+
+function fail(message: string): never {
+  throw new BudgetMutationError({ kind: 'invalid', message });
+}
 
 export type BudgetTransaction = {
   id: string;
@@ -476,9 +481,9 @@ export class D1BudgetRepository {
       expectedRevision !== undefined &&
       expectedRevision !== currentRevision
     ) {
-      throw new Error(
-        `Revision conflict: expected ${expectedRevision}, current ${currentRevision}`,
-      );
+      throw new RevisionConflict({
+        message: `Revision conflict: expected ${expectedRevision}, current ${currentRevision}`,
+      });
     }
   }
 
@@ -590,7 +595,7 @@ export class D1BudgetRepository {
       .bind(importId)
       .first<{ id: string }>();
     if (importRun === null) {
-      throw new Error(`Import not found: ${importId}`);
+      fail(`Import not found: ${importId}`);
     }
     const supported = new Set<BudgetImportTable>([
       'accounts',
@@ -605,16 +610,16 @@ export class D1BudgetRepository {
       selected.length === 0 ||
       selected.some(table => !supported.has(table))
     ) {
-      throw new Error('Import table is not supported');
+      fail('Import table is not supported');
     }
     const currentRevision = await this.getRevision();
     if (
       expectedRevision !== undefined &&
       expectedRevision !== currentRevision
     ) {
-      throw new Error(
-        `Revision conflict: expected ${expectedRevision}, current ${currentRevision}`,
-      );
+      throw new RevisionConflict({
+        message: `Revision conflict: expected ${expectedRevision}, current ${currentRevision}`,
+      });
     }
     await validatePartialImport(this.database, importId, selected);
 
@@ -757,7 +762,7 @@ export class D1BudgetRepository {
       ],
     ] as const;
     if (fields.every(([, , value]) => value === undefined)) {
-      throw new Error('Transaction update cannot be empty');
+      fail('Transaction update cannot be empty');
     }
     assertD1RowSize(patch, 'Transaction update');
     validatePatch(patch);
@@ -794,7 +799,7 @@ export class D1BudgetRepository {
       this.revisionStatement(),
     ]);
     if (result.meta.changes !== 1) {
-      throw new Error(`Transaction not found: ${transactionId}`);
+      fail(`Transaction not found: ${transactionId}`);
     }
 
     const row = await this.database
@@ -805,7 +810,7 @@ export class D1BudgetRepository {
       .bind(transactionId)
       .first<TransactionRow>();
     if (row === null) {
-      throw new Error(`Transaction not found: ${transactionId}`);
+      fail(`Transaction not found: ${transactionId}`);
     }
     return toTransaction(row);
   }
@@ -823,7 +828,7 @@ export class D1BudgetRepository {
     const deleted = changes.deleted ?? [];
     const totalChanges = added.length + updated.length + deleted.length;
     if (totalChanges > 90) {
-      throw new Error('Transaction batches must contain 90 changes or fewer');
+      fail('Transaction batches must contain 90 changes or fewer');
     }
     const nextChanges = { ...changes, added };
     if (browserRegister) {
@@ -857,7 +862,7 @@ export class D1BudgetRepository {
     const statements: D1PreparedStatement[] = [];
     const operationCount = entityOperationCount(changes);
     if (operationCount > 90) {
-      throw new Error('Entity batches must contain 90 changes or fewer');
+      fail('Entity batches must contain 90 changes or fewer');
     }
     await this.assertRevision(changes.revision);
     assertD1RowSize(changes, 'Entity changes');
@@ -971,7 +976,7 @@ export class D1BudgetRepository {
     replace: boolean,
   ): Promise<number> {
     if (rows.length > 90) {
-      throw new Error('Import batches must contain 90 rows or fewer');
+      fail('Import batches must contain 90 rows or fewer');
     }
     for (const row of rows) {
       assertD1RowSize(row, 'Import row');
@@ -1026,7 +1031,7 @@ export class D1BudgetRepository {
       .bind(importId)
       .first<{ id: string }>();
     if (importRun === null) {
-      throw new Error(`Import not found: ${importId}`);
+      fail(`Import not found: ${importId}`);
     }
 
     await validateImportedBudget(this.database, importId);
@@ -1104,7 +1109,7 @@ export class D1BudgetRepository {
     await validateDestinationBudget(this.database);
     const destinationContentHash = await hashDestinationBudget(this.database);
     if (sourceContentHash !== destinationContentHash) {
-      throw new Error('Import content hash verification failed');
+      fail('Import content hash verification failed');
     }
 
     await this.database.batch([
@@ -1258,9 +1263,6 @@ async function validatePartialImport(
   selected: BudgetImportTable[],
 ): Promise<void> {
   const includes = (table: BudgetImportTable) => selected.includes(table);
-  const fail = (message: string): never => {
-    throw new Error(message);
-  };
   for (const table of selected) {
     if (
       table === 'accounts' ||
@@ -1410,7 +1412,7 @@ async function validateUniqueStagedIds(
       .bind(importId)
       .first();
   }
-  if (row !== null) throw new Error('Import contains duplicate row ids');
+  if (row !== null) fail('Import contains duplicate row ids');
 }
 
 async function validateStagedCoreRows(
@@ -1455,7 +1457,7 @@ async function validateStagedCoreRows(
       .bind(importId)
       .first();
   }
-  if (row !== null) throw new Error('Import row is invalid');
+  if (row !== null) fail('Import row is invalid');
 }
 
 function entityTables(changes: BudgetEntityChanges): Array<{
@@ -1503,7 +1505,7 @@ async function validateTransactionChanges(
   for (const transaction of changes.added ?? []) {
     validateTransactionFields(transaction, 'Transaction added row');
     if (!transaction.id || !Number.isSafeInteger(transaction.amount)) {
-      throw new Error('Transaction added row is invalid');
+      fail('Transaction added row is invalid');
     }
     await validateReference(
       database,
@@ -1581,7 +1583,7 @@ function validateTransactionFields(
     ['reconciled', transaction.reconciled],
   ] as const) {
     if (value !== undefined && typeof value !== 'boolean') {
-      throw new Error(`${label} ${name} must be a boolean`);
+      fail(`${label} ${name} must be a boolean`);
     }
   }
   if (
@@ -1589,7 +1591,7 @@ function validateTransactionFields(
     (typeof transaction.amount !== 'number' ||
       !Number.isSafeInteger(transaction.amount))
   ) {
-    throw new Error(`${label} amount must be a safe integer`);
+    fail(`${label} amount must be a safe integer`);
   }
   if (
     transaction.date !== undefined &&
@@ -1597,7 +1599,7 @@ function validateTransactionFields(
     (typeof transaction.date !== 'number' ||
       !Number.isSafeInteger(transaction.date))
   ) {
-    throw new Error(`${label} date must be a safe integer or null`);
+    fail(`${label} date must be a safe integer or null`);
   }
   if (
     transaction.sortOrder !== undefined &&
@@ -1605,7 +1607,7 @@ function validateTransactionFields(
     (typeof transaction.sortOrder !== 'number' ||
       !Number.isFinite(transaction.sortOrder))
   ) {
-    throw new Error(`${label} sortOrder must be a finite number or null`);
+    fail(`${label} sortOrder must be a finite number or null`);
   }
   for (const [name, value] of [
     ['accountId', transaction.accountId],
@@ -1625,7 +1627,7 @@ function validateTransactionFields(
   ] as const) {
     if (value === undefined || value === null) continue;
     if (typeof value !== 'string') {
-      throw new Error(`${label} ${name} must be a string or null`);
+      fail(`${label} ${name} must be a string or null`);
     }
     if (
       [
@@ -1637,7 +1639,7 @@ function validateTransactionFields(
       ].includes(name) &&
       (value.length === 0 || value.length > 256)
     ) {
-      throw new Error(`${label} ${name} is invalid`);
+      fail(`${label} ${name} is invalid`);
     }
   }
 }
@@ -1687,7 +1689,7 @@ async function validateEntityChanges(
         false,
       );
       if (table === 'payees' && existing.transfer_acct !== null) {
-        throw new Error('Transfer payees cannot be deleted');
+        fail('Transfer payees cannot be deleted');
       }
       if (row.transferId !== undefined && row.transferId !== null) {
         await validateReference(
@@ -1734,7 +1736,7 @@ async function validateEntityChanges(
   }
   for (const merge of changes.payeeMerges ?? []) {
     if (!Array.isArray(merge.mergeIds)) {
-      throw new Error('Payee merge sources must be an array');
+      fail('Payee merge sources must be an array');
     }
     const target = await validateReference(
       database,
@@ -1743,14 +1745,14 @@ async function validateEntityChanges(
       'Payee merge target',
     );
     if (target.transfer_acct !== null) {
-      throw new Error('Transfer payees cannot be merge targets');
+      fail('Transfer payees cannot be merge targets');
     }
     for (const id of merge.mergeIds) {
       if (typeof id !== 'string') {
-        throw new Error('Payee merge source must be an id');
+        fail('Payee merge source must be an id');
       }
       if (id === merge.targetId) {
-        throw new Error('Payee merge target cannot be merged into itself');
+        fail('Payee merge target cannot be merged into itself');
       }
       const payee = await validateReference(
         database,
@@ -1759,7 +1761,7 @@ async function validateEntityChanges(
         'Payee merge source',
       );
       if (payee.transfer_acct !== null) {
-        throw new Error('Transfer payees cannot be merged');
+        fail('Transfer payees cannot be merged');
       }
     }
   }
@@ -1775,7 +1777,7 @@ async function validateEntityChanges(
       close.transferAccountId !== null
     ) {
       if (close.transferAccountId === close.id) {
-        throw new Error('Transfer account cannot be the account being closed');
+        fail('Transfer account cannot be the account being closed');
       }
       await validateReference(
         database,
@@ -1806,7 +1808,7 @@ async function validateEntityRow(
   const allowed = allowedEntityFields(table);
   for (const key of Object.keys(source)) {
     if (!allowed.has(key)) {
-      throw new Error(`Unsupported ${table} field: ${key}`);
+      fail(`Unsupported ${table} field: ${key}`);
     }
   }
   if (update) {
@@ -1821,7 +1823,7 @@ async function validateEntityRow(
   validateEntityFieldTypes(table, source, update);
   if (table === 'categories') {
     if (!update && typeof source.categoryGroupId !== 'string') {
-      throw new Error('Category group is required');
+      fail('Category group is required');
     }
     if (
       source.categoryGroupId !== undefined &&
@@ -1837,7 +1839,7 @@ async function validateEntityRow(
         typeof source.isIncome === 'boolean' &&
         (group.is_income === 1) !== source.isIncome
       ) {
-        throw new Error('Category type must match its group');
+        fail('Category type must match its group');
       }
     }
   }
@@ -1850,7 +1852,7 @@ async function validateEntityRow(
       typeof source.accountGroupId !== 'string' ||
       source.accountGroupId.length > 256
     ) {
-      throw new Error('Account group is invalid');
+      fail('Account group is invalid');
     }
     const group = await database
       .prepare(
@@ -1860,11 +1862,11 @@ async function validateEntityRow(
       )
       .bind(source.accountGroupId)
       .first();
-    if (group === null) throw new Error('Account group not found');
+    if (group === null) fail('Account group not found');
   }
   if (table === 'payees') {
     if (!update && typeof source.name !== 'string') {
-      throw new Error('Payee name is required');
+      fail('Payee name is required');
     }
     if (
       source.transferAccountId !== undefined &&
@@ -1890,7 +1892,7 @@ async function validateEntityRow(
 
 function requireId(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 256) {
-    throw new Error(`${label} is required`);
+    fail(`${label} is required`);
   }
 }
 
@@ -1952,15 +1954,13 @@ function validateEntityFieldTypes(
     if (value === undefined) return;
     if (value === null && nullable) return;
     if (typeof value !== 'string') {
-      throw new Error(
-        `${table} ${key} must be a string${nullable ? ' or null' : ''}`,
-      );
+      fail(`${table} ${key} must be a string${nullable ? ' or null' : ''}`);
     }
   };
   const checkBoolean = (key: string) => {
     const value = source[key];
     if (value !== undefined && typeof value !== 'boolean') {
-      throw new Error(`${table} ${key} must be a boolean`);
+      fail(`${table} ${key} must be a boolean`);
     }
   };
   const checkNumber = (key: string, nullable = true) => {
@@ -1968,7 +1968,7 @@ function validateEntityFieldTypes(
     if (value === undefined) return;
     if (value === null && nullable) return;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new Error(
+      fail(
         `${table} ${key} must be a finite number${nullable ? ' or null' : ''}`,
       );
     }
@@ -1976,7 +1976,7 @@ function validateEntityFieldTypes(
   checkString('name', false);
   if (!update && table !== 'categories' && table !== 'payees') {
     if (typeof source.name !== 'string') {
-      throw new Error(`${table} name is required`);
+      fail(`${table} name is required`);
     }
   }
   if (table === 'accounts') {
@@ -2057,7 +2057,7 @@ async function validateCategoryTransfers(
       row => row.id !== targetId && row.is_income !== target.is_income,
     )
   ) {
-    throw new Error('Cannot transfer between income and expense categories');
+    fail('Cannot transfer between income and expense categories');
   }
 }
 
@@ -2072,7 +2072,7 @@ async function validateMove(
     await validateReference(database, table, targetId, 'Move target', false);
   }
   if (id === targetId) {
-    throw new Error('Move source and target cannot be the same');
+    fail('Move source and target cannot be the same');
   }
 }
 
@@ -2120,10 +2120,10 @@ async function validateReference(
       .first<Record<string, unknown>>();
   }
   if (row === null) {
-    throw new Error(`${label} not found: ${id}`);
+    fail(`${label} not found: ${id}`);
   }
   if (requireLive && row.tombstone === 1) {
-    throw new Error(`${label} is tombstoned: ${id}`);
+    fail(`${label} is tombstoned: ${id}`);
   }
   return row;
 }
@@ -2307,7 +2307,7 @@ async function addAccountCloseStatements(
   }
 
   if (accountBalance !== 0 && close.transferAccountId == null) {
-    throw new Error(
+    fail(
       'Account close requires transferAccountId when the balance is non-zero',
     );
   }
@@ -2335,7 +2335,7 @@ async function addAccountCloseStatements(
     transferAccount.closed === 1 ||
     transferAccount.tombstone === 1
   ) {
-    throw new Error(
+    fail(
       `Transfer account with account ID ${close.transferAccountId} is not open`,
     );
   }
@@ -2346,9 +2346,7 @@ async function addAccountCloseStatements(
     .bind(close.transferAccountId)
     .first<{ id: string }>();
   if (transferPayee === null) {
-    throw new Error(
-      `Transfer payee with account ID ${close.transferAccountId} not found`,
-    );
+    fail(`Transfer payee with account ID ${close.transferAccountId} not found`);
   }
   const sourceTransferPayee = await database
     .prepare(
@@ -2511,7 +2509,7 @@ async function addMoveStatements(
       .bind(move.id)
       .first<{ closed: number; offbudget: number }>();
     if (account === null) {
-      throw new Error(`Account not found: ${move.id}`);
+      fail(`Account not found: ${move.id}`);
     }
     result =
       account.closed === 1
@@ -2532,7 +2530,7 @@ async function addMoveStatements(
             .all<SortRow>();
   } else if (table === 'budget_categories') {
     if (options.groupId === undefined) {
-      throw new Error('Category move requires a destination group');
+      fail('Category move requires a destination group');
     }
     result = await database
       .prepare(
@@ -2777,7 +2775,7 @@ function entityUpdateStatement(
       'accountGroupId',
     ] as const;
     if (keys.every(key => source[key] === undefined)) {
-      throw new Error('Entity update cannot be empty');
+      fail('Entity update cannot be empty');
     }
     const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
     return database
@@ -2806,7 +2804,7 @@ function entityUpdateStatement(
       'hidden',
     ] as const;
     if (keys.every(key => source[key] === undefined)) {
-      throw new Error('Entity update cannot be empty');
+      fail('Entity update cannot be empty');
     }
     const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
     return database
@@ -2834,7 +2832,7 @@ function entityUpdateStatement(
       'templateSettings',
     ] as const;
     if (keys.every(key => source[key] === undefined)) {
-      throw new Error('Entity update cannot be empty');
+      fail('Entity update cannot be empty');
     }
     const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
     return database
@@ -2862,7 +2860,7 @@ function entityUpdateStatement(
     'category',
   ] as const;
   if (keys.every(key => source[key] === undefined)) {
-    throw new Error('Entity update cannot be empty');
+    fail('Entity update cannot be empty');
   }
   const values = keys.flatMap(key => [defined(key), valueFor(source[key])]);
   return database
@@ -3146,7 +3144,7 @@ function transactionUpdateStatement(
     ],
   ] as const;
   if (fields.every(([, value]) => value === undefined)) {
-    throw new Error('Transaction update cannot be empty');
+    fail('Transaction update cannot be empty');
   }
   const values: (string | number | null)[] = [];
   for (const [, value] of fields) {
@@ -3195,7 +3193,7 @@ function stagingTableFor(table: BudgetImportTable): string {
       if (isAdditionalBudgetTable(table)) {
         return 'budget_import_records';
       }
-      throw new Error('Import table is not supported');
+      fail('Import table is not supported');
   }
 }
 
@@ -3216,20 +3214,20 @@ function recordKey(row: BudgetRecord): string {
 
 function validatePatch(patch: TransactionPatch): void {
   if (patch.tombstone !== undefined && typeof patch.tombstone !== 'boolean') {
-    throw new Error('tombstone must be a boolean');
+    fail('tombstone must be a boolean');
   }
   if (
     patch.amount !== undefined &&
     (!Number.isSafeInteger(patch.amount) || typeof patch.amount !== 'number')
   ) {
-    throw new Error('amount must be a safe integer');
+    fail('amount must be a safe integer');
   }
   if (
     patch.date !== undefined &&
     patch.date !== null &&
     (!Number.isSafeInteger(patch.date) || typeof patch.date !== 'number')
   ) {
-    throw new Error('date must be a safe integer');
+    fail('date must be a safe integer');
   }
   for (const [name, value] of [
     ['accountId', patch.accountId],
@@ -3239,7 +3237,7 @@ function validatePatch(patch: TransactionPatch): void {
     ['notes', patch.notes],
   ] as const) {
     if (value !== undefined && value !== null && typeof value !== 'string') {
-      throw new Error(`${name} must be a string or null`);
+      fail(`${name} must be a string or null`);
     }
   }
 }

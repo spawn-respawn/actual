@@ -1,7 +1,7 @@
 import type { TransactionChanges } from '#server/budget/budget-repository';
 import { parseLedgerDate } from '#server/budget/ledger-transfers';
 import { registerBatch } from '#server/budget/ledger-undo';
-import { InvalidHostedRequest, RevisionConflict } from '#server/hosted-errors';
+import { BudgetMutationError, RevisionConflict } from '#server/hosted-errors';
 
 type Row = {
   id: string;
@@ -27,7 +27,10 @@ type Row = {
 };
 
 function fail(message: string): never {
-  throw new InvalidHostedRequest({ message: `Transaction ${message}` });
+  throw new BudgetMutationError({
+    kind: 'invalid',
+    message: `Transaction ${message}`,
+  });
 }
 
 function validId(value: unknown): value is string {
