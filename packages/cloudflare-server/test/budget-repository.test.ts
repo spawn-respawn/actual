@@ -1241,4 +1241,85 @@ describe('D1BudgetRepository', () => {
     });
     expect(response.status).toBe(413);
   });
+  it('commits selective table imports and rejects stale revisions', async () => {
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_accounts (id, name) VALUES ('account-keep', 'Keep')",
+      ),
+    ]);
+    await repository.importRows(
+      'partial-notes',
+      'notes',
+      [{ id: 'note-1', note: 'Hello' }],
+      true,
+    );
+    const committed = await repository.commitTableImport('partial-notes', [
+      'notes',
+    ]);
+    expect(committed).toEqual({ revision: 1, tables: { notes: 1 } });
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.tables.notes).toEqual([{ id: 'note-1', note: 'Hello' }]);
+    expect(snapshot.accounts).toHaveLength(1);
+
+    await repository.importRows(
+      'stale-rules',
+      'rules',
+      [{ id: 'rule-1', conditions: [], actions: [] }],
+      true,
+    );
+    await expect(
+      repository.commitTableImport('stale-rules', ['rules'], 0),
+    ).rejects.toThrow('Revision conflict');
+    await expect(
+      workerEnv.DB.prepare(
+        "SELECT COUNT(*) AS count FROM budget_records WHERE table_name = 'rules'",
+      ).first(),
+    ).resolves.toEqual({ count: 0 });
+
+    await workerEnv.DB.batch([
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_category_groups (id, name) VALUES ('group-1', 'Bills')",
+      ),
+      workerEnv.DB.prepare(
+        "INSERT INTO budget_categories (id, name, category_group_id) VALUES ('category-1', 'Power', 'group-1')",
+      ),
+    ]);
+    await repository.importRows(
+      'partial-transactions',
+      'transactions',
+      [
+        {
+          id: 'txn-1',
+          accountId: 'account-keep',
+          payeeId: null,
+          categoryId: 'category-1',
+          amount: -500,
+          description: 'Power',
+          notes: null,
+          date: 20260903,
+          tombstone: false,
+          financialId: null,
+          type: null,
+          location: null,
+          error: null,
+          importedDescription: null,
+          startingBalanceFlag: false,
+          transferredId: null,
+          sortOrder: null,
+          isParent: false,
+          isChild: false,
+        },
+      ],
+      true,
+    );
+    await repository.commitTableImport('partial-transactions', [
+      'transactions',
+    ]);
+    const afterTransactions = await repository.getSnapshot();
+    expect(afterTransactions.transactions).toEqual([
+      expect.objectContaining({ id: 'txn-1', accountId: 'account-keep' }),
+    ]);
+    expect(afterTransactions.accounts).toHaveLength(1);
+    expect(afterTransactions.categories).toHaveLength(1);
+  });
 });

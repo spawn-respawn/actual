@@ -284,6 +284,19 @@ async function handleBudgetRequest(
       });
     }
 
+    if (
+      request.method === 'POST' &&
+      pathname === '/budget/import/tables/commit'
+    ) {
+      const { importId, tables, revision } = parseTableImportCommitRequest(
+        await request.json(),
+      );
+      return Response.json({
+        committed: true,
+        ...(await repository.commitTableImport(importId, tables, revision)),
+      });
+    }
+
     const transactionId =
       request.method === 'PATCH' ? transactionPath(pathname) : null;
     if (request.method === 'PATCH' && transactionId !== null) {
@@ -377,6 +390,7 @@ async function rateLimitBudgetRequest(
   if (
     pathname === '/budget/import' ||
     pathname === '/budget/import/commit' ||
+    pathname === '/budget/import/tables/commit' ||
     pathname === '/budget/snapshot/restore'
   ) {
     return enforceRateLimit(env.DB, request, 'import', 60, 60);
@@ -532,6 +546,56 @@ function parseImportCommitRequest(value: unknown): { importId: string } {
     throw new InvalidHostedRequest({ message: 'Import id is required' });
   }
   return { importId: value.importId };
+}
+
+function parseTableImportCommitRequest(value: unknown): {
+  importId: string;
+  tables: BudgetImportTable[];
+  revision?: number;
+} {
+  if (!isRequestObject(value)) {
+    throw new InvalidHostedRequest({
+      message: 'Import request must be an object',
+    });
+  }
+  if (!isImportId(value.importId)) {
+    throw new InvalidHostedRequest({ message: 'Import id is required' });
+  }
+  const supported = new Set<BudgetImportTable>([
+    'accounts',
+    'category-groups',
+    'categories',
+    'payees',
+    'transactions',
+    ...ADDITIONAL_BUDGET_TABLES,
+  ]);
+  if (
+    !Array.isArray(value.tables) ||
+    value.tables.length === 0 ||
+    value.tables.some(
+      table =>
+        typeof table !== 'string' || !supported.has(table as BudgetImportTable),
+    )
+  ) {
+    throw new InvalidHostedRequest({
+      message: 'Import table list is invalid',
+    });
+  }
+  if (
+    value.revision !== undefined &&
+    (typeof value.revision !== 'number' ||
+      !Number.isSafeInteger(value.revision) ||
+      value.revision < 0)
+  ) {
+    throw new InvalidHostedRequest({
+      message: 'Revision must be a non-negative integer',
+    });
+  }
+  return {
+    importId: value.importId,
+    tables: value.tables as BudgetImportTable[],
+    revision: value.revision as number | undefined,
+  };
 }
 
 function parseSnapshotRestoreRequest(value: unknown): { key: string } {

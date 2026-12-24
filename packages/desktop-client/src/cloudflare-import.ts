@@ -105,6 +105,12 @@ export async function syncMutation(
       return;
     }
 
+    const tables = mutationTablesFor(name);
+    if (tables) {
+      await syncBudgetTables(token, tables);
+      return;
+    }
+
     await reconcileCurrentBudget(token);
   } catch (error) {
     captureException(error instanceof Error ? error : new Error(String(error)));
@@ -253,6 +259,160 @@ async function uploadBudgetTables(
   if (typeof result.revision === 'number') {
     cloudflareRevision = result.revision;
   }
+}
+
+export function mutationTablesFor(name: string): string[] | null {
+  if (name === 'account-unlink') return ['accounts'];
+  if (name.startsWith('account-group-')) return ['account_groups'];
+  if (name === 'categories-sort') return ['categories'];
+  if (name === 'notes-save' || name === 'notes-save-undoable') {
+    return ['notes'];
+  }
+  if (
+    name === 'budget/store-note-templates' ||
+    name === 'budget/store-note-cleanups'
+  ) {
+    return ['notes', 'categories'];
+  }
+  if (name.startsWith('budget/')) {
+    return [
+      'zero_budgets',
+      'reflect_budgets',
+      'zero_budget_months',
+      'categories',
+    ];
+  }
+  if (
+    name === 'rule-add' ||
+    name === 'rule-update' ||
+    name === 'rule-delete' ||
+    name === 'rule-delete-all' ||
+    name === 'rule-add-payee-rename' ||
+    name === 'rule-apply-actions' ||
+    name === 'rules-run'
+  ) {
+    return name === 'rule-apply-actions' || name === 'rules-run'
+      ? ['rules', 'transactions']
+      : ['rules'];
+  }
+  if (
+    name === 'filter-create' ||
+    name === 'filter-update' ||
+    name === 'filter-delete'
+  ) {
+    return ['transaction_filters'];
+  }
+  if (
+    name === 'report/create' ||
+    name === 'report/update' ||
+    name === 'report/delete'
+  ) {
+    return ['custom_reports'];
+  }
+  if (name.startsWith('dashboard-')) {
+    return ['dashboard_pages', 'dashboard'];
+  }
+  if (name === 'schedule/post-transaction') {
+    return [
+      'schedules',
+      'schedules_next_date',
+      'schedules_json_paths',
+      'rules',
+      'transactions',
+    ];
+  }
+  if (name.startsWith('schedule/')) {
+    return [
+      'schedules',
+      'schedules_next_date',
+      'schedules_json_paths',
+      'rules',
+    ];
+  }
+  if (name.startsWith('tags-')) return ['tags', 'transactions'];
+  if (name === 'preferences/save') return ['preferences'];
+  if (name.startsWith('payee-location-')) return ['payee_locations'];
+  if (
+    name === 'transaction-move' ||
+    name === 'transactions-merge' ||
+    name === 'transactions-import' ||
+    name === 'api/transactions-add' ||
+    name === 'tools/fix-split-transactions'
+  ) {
+    return ['transactions'];
+  }
+  return null;
+}
+
+async function syncBudgetTables(
+  token: string,
+  tables: string[],
+): Promise<void> {
+  const unique = [...new Set(tables)];
+  const importId = crypto.randomUUID();
+  let replace = true;
+  for (const table of unique) {
+    const rows = await readTableRows(table);
+    if (rows.length === 0) {
+      if (replace) {
+        await uploadRows(token, importId, table, [], true);
+        replace = false;
+      }
+      continue;
+    }
+    for (const chunk of chunks(rows)) {
+      await uploadRows(token, importId, table, chunk, replace);
+      replace = false;
+    }
+  }
+  if (replace) {
+    await uploadRows(token, importId, unique[0], [], true);
+  }
+  const response = await fetch('/budget/import/tables/commit', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      importId,
+      tables: unique,
+      ...(cloudflareRevision === undefined
+        ? {}
+        : { revision: cloudflareRevision }),
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      body?.error ?? `Cloudflare table sync failed (${response.status})`,
+    );
+  }
+  const result = (await response.json()) as { revision?: unknown };
+  if (typeof result.revision === 'number') {
+    cloudflareRevision = result.revision;
+  }
+}
+
+async function readTableRows(table: string): Promise<SourceRow[]> {
+  if (table === 'accounts') {
+    return (await queryTable('accounts')).map(toAccount);
+  }
+  if (table === 'category-groups') {
+    return (await queryTable('category_groups')).map(toCategoryGroup);
+  }
+  if (table === 'categories') {
+    return (await queryTable('categories')).map(toCategory);
+  }
+  if (table === 'payees') {
+    return (await queryTable('payees')).map(toPayee);
+  }
+  if (table === 'transactions') {
+    return (await queryTable('transactions')).map(toTransaction);
+  }
+  return queryTable(table);
 }
 
 async function reconcileCurrentBudget(token: string): Promise<void> {

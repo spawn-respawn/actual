@@ -580,6 +580,126 @@ export class D1BudgetRepository {
     return revision;
   }
 
+  async commitTableImport(
+    importId: string,
+    tables: BudgetImportTable[],
+    expectedRevision?: number,
+  ): Promise<{ revision: number; tables: Record<string, number> }> {
+    const importRun = await this.database
+      .prepare("SELECT id FROM import_runs WHERE id = ? AND status = 'started'")
+      .bind(importId)
+      .first<{ id: string }>();
+    if (importRun === null) {
+      throw new Error(`Import not found: ${importId}`);
+    }
+    const supported = new Set<BudgetImportTable>([
+      'accounts',
+      'category-groups',
+      'categories',
+      'payees',
+      'transactions',
+      ...ADDITIONAL_BUDGET_TABLES,
+    ]);
+    const selected = [...new Set(tables)];
+    if (
+      selected.length === 0 ||
+      selected.some(table => !supported.has(table))
+    ) {
+      throw new Error('Import table is not supported');
+    }
+    const currentRevision = await this.getRevision();
+    if (
+      expectedRevision !== undefined &&
+      expectedRevision !== currentRevision
+    ) {
+      throw new Error(
+        `Revision conflict: expected ${expectedRevision}, current ${currentRevision}`,
+      );
+    }
+    await validatePartialImport(this.database, importId, selected);
+
+    const statements: D1PreparedStatement[] = [];
+    for (const table of selected) {
+      if (table === 'accounts') {
+        statements.push(
+          this.database.prepare('DELETE FROM budget_accounts'),
+          this.database.prepare(ACCOUNT_INSERT_SELECT).bind(importId),
+        );
+      } else if (table === 'category-groups') {
+        statements.push(
+          this.database.prepare('DELETE FROM budget_category_groups'),
+          this.database.prepare(CATEGORY_GROUP_INSERT_SELECT).bind(importId),
+        );
+      } else if (table === 'categories') {
+        statements.push(
+          this.database.prepare('DELETE FROM budget_categories'),
+          this.database.prepare(CATEGORY_INSERT_SELECT).bind(importId),
+        );
+      } else if (table === 'payees') {
+        statements.push(
+          this.database.prepare('DELETE FROM budget_payees'),
+          this.database.prepare(PAYEE_INSERT_SELECT).bind(importId),
+        );
+      } else if (table === 'transactions') {
+        statements.push(
+          this.database.prepare('DELETE FROM budget_transactions'),
+          this.database.prepare(TRANSACTION_INSERT_SELECT).bind(importId),
+        );
+      } else {
+        statements.push(
+          this.database
+            .prepare('DELETE FROM budget_records WHERE table_name = ?')
+            .bind(table),
+          this.database
+            .prepare(
+              `INSERT OR REPLACE INTO budget_records
+                 (table_name, record_key, row_json)
+               SELECT table_name, record_key, row_json
+               FROM budget_import_records
+               WHERE import_id = ? AND table_name = ?`,
+            )
+            .bind(importId, table),
+        );
+      }
+    }
+    statements.push(
+      this.database
+        .prepare('DELETE FROM budget_import_accounts WHERE import_id = ?')
+        .bind(importId),
+      this.database
+        .prepare(
+          'DELETE FROM budget_import_category_groups WHERE import_id = ?',
+        )
+        .bind(importId),
+      this.database
+        .prepare('DELETE FROM budget_import_categories WHERE import_id = ?')
+        .bind(importId),
+      this.database
+        .prepare('DELETE FROM budget_import_payees WHERE import_id = ?')
+        .bind(importId),
+      this.database
+        .prepare('DELETE FROM budget_import_transactions WHERE import_id = ?')
+        .bind(importId),
+      this.database
+        .prepare('DELETE FROM budget_import_records WHERE import_id = ?')
+        .bind(importId),
+      this.database
+        .prepare(
+          `UPDATE import_runs SET status = 'verified',
+             completed_at = CURRENT_TIMESTAMP, destination_content_hash = 'table-sync'
+           WHERE id = ?`,
+        )
+        .bind(importId),
+      this.revisionStatement(),
+    );
+    await this.database.batch(statements);
+    const counts: Record<string, number> = {};
+    for (const table of selected) {
+      counts[table] = await countTableRows(this.database, table);
+    }
+    return { revision: await this.getRevision(), tables: counts };
+  }
+
   async listSnapshots(limit = 100): Promise<BudgetSnapshotRecord[]> {
     const { results } = await this.database
       .prepare(
@@ -1055,6 +1175,287 @@ export class D1BudgetRepository {
     }
     return counts;
   }
+}
+
+const ACCOUNT_INSERT_SELECT = `INSERT OR REPLACE INTO budget_accounts
+  (id, name, account_id, balance_current, balance_available, balance_limit,
+   mask, official_name, type, subtype, bank, sort_order, offbudget, closed,
+   tombstone, account_sync_source, last_reconciled, last_sync, bank_sync_status,
+   account_group_id)
+  SELECT id, name, account_id, balance_current, balance_available, balance_limit,
+    mask, official_name, type, subtype, bank, sort_order, offbudget, closed,
+    tombstone, account_sync_source, last_reconciled, last_sync, bank_sync_status,
+    account_group_id
+  FROM budget_import_accounts WHERE import_id = ?`;
+
+const CATEGORY_GROUP_INSERT_SELECT = `INSERT OR REPLACE INTO budget_category_groups
+  (id, name, is_income, sort_order, tombstone, hidden)
+  SELECT id, name, is_income, sort_order, tombstone, hidden
+  FROM budget_import_category_groups WHERE import_id = ?`;
+
+const CATEGORY_INSERT_SELECT = `INSERT OR REPLACE INTO budget_categories
+  (id, name, is_income, category_group_id, sort_order, tombstone, hidden,
+   goal_def, cleanup_def, template_settings)
+  SELECT id, name, is_income, category_group_id, sort_order, tombstone, hidden,
+    goal_def, cleanup_def, template_settings
+  FROM budget_import_categories WHERE import_id = ?`;
+
+const PAYEE_INSERT_SELECT = `INSERT OR REPLACE INTO budget_payees
+  (id, name, transfer_acct, favorite, learn_categories, tombstone, category)
+  SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
+  FROM budget_import_payees WHERE import_id = ?`;
+
+const TRANSACTION_INSERT_SELECT = `INSERT OR REPLACE INTO budget_transactions
+  (id, account_id, payee_id, category_id, amount, description, notes, date,
+   financial_id, type, location, error, imported_description,
+   starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
+   tombstone, parent_id, cleared, pending, reconciled, schedule, raw_synced_data)
+  SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
+    financial_id, type, location, error, imported_description,
+    starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
+    tombstone, parent_id, cleared, pending, reconciled, schedule, raw_synced_data
+  FROM budget_import_transactions WHERE import_id = ?`;
+
+async function countTableRows(
+  database: D1Database,
+  table: BudgetImportTable,
+): Promise<number> {
+  let row: { count: number } | null;
+  if (table === 'accounts') {
+    row = await database
+      .prepare('SELECT COUNT(*) AS count FROM budget_accounts')
+      .first<{ count: number }>();
+  } else if (table === 'category-groups') {
+    row = await database
+      .prepare('SELECT COUNT(*) AS count FROM budget_category_groups')
+      .first<{ count: number }>();
+  } else if (table === 'categories') {
+    row = await database
+      .prepare('SELECT COUNT(*) AS count FROM budget_categories')
+      .first<{ count: number }>();
+  } else if (table === 'payees') {
+    row = await database
+      .prepare('SELECT COUNT(*) AS count FROM budget_payees')
+      .first<{ count: number }>();
+  } else if (table === 'transactions') {
+    row = await database
+      .prepare('SELECT COUNT(*) AS count FROM budget_transactions')
+      .first<{ count: number }>();
+  } else {
+    row = await database
+      .prepare(
+        'SELECT COUNT(*) AS count FROM budget_records WHERE table_name = ?',
+      )
+      .bind(table)
+      .first<{ count: number }>();
+  }
+  return row?.count ?? 0;
+}
+
+async function validatePartialImport(
+  database: D1Database,
+  importId: string,
+  selected: BudgetImportTable[],
+): Promise<void> {
+  const includes = (table: BudgetImportTable) => selected.includes(table);
+  const fail = (message: string): never => {
+    throw new Error(message);
+  };
+  for (const table of selected) {
+    if (
+      table === 'accounts' ||
+      table === 'category-groups' ||
+      table === 'categories' ||
+      table === 'payees' ||
+      table === 'transactions'
+    ) {
+      await validateUniqueStagedIds(database, table, importId);
+      await validateStagedCoreRows(database, table, importId);
+    }
+  }
+  if (includes('categories')) {
+    const sql = includes('category-groups')
+      ? `SELECT c.id FROM budget_import_categories c
+         LEFT JOIN budget_import_category_groups g
+           ON g.import_id = c.import_id AND g.id = c.category_group_id
+         WHERE c.import_id = ? AND c.category_group_id IS NOT NULL AND g.id IS NULL LIMIT 1`
+      : `SELECT c.id FROM budget_import_categories c
+         LEFT JOIN budget_category_groups g ON g.id = c.category_group_id
+         WHERE c.import_id = ? AND c.category_group_id IS NOT NULL AND g.id IS NULL LIMIT 1`;
+    if ((await database.prepare(sql).bind(importId).first()) !== null) {
+      fail('Import category references a missing category group');
+    }
+  }
+  if (includes('payees')) {
+    const sql = includes('accounts')
+      ? `SELECT p.id FROM budget_import_payees p
+         LEFT JOIN budget_import_accounts a
+           ON a.import_id = p.import_id AND a.id = p.transfer_acct
+         WHERE p.import_id = ? AND p.transfer_acct IS NOT NULL AND a.id IS NULL LIMIT 1`
+      : `SELECT p.id FROM budget_import_payees p
+         LEFT JOIN budget_accounts a ON a.id = p.transfer_acct
+         WHERE p.import_id = ? AND p.transfer_acct IS NOT NULL AND a.id IS NULL LIMIT 1`;
+    if ((await database.prepare(sql).bind(importId).first()) !== null) {
+      fail('Import payee references a missing transfer account');
+    }
+  }
+  if (includes('transactions')) {
+    // Use a static query per join source to avoid dynamic table identifiers.
+    const accountSql = includes('accounts')
+      ? `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_import_accounts a ON a.import_id = t.import_id AND a.id = t.account_id WHERE t.import_id = ? AND t.account_id IS NOT NULL AND a.id IS NULL LIMIT 1`
+      : `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_accounts a ON a.id = t.account_id WHERE t.import_id = ? AND t.account_id IS NOT NULL AND a.id IS NULL LIMIT 1`;
+    const payeeSql = includes('payees')
+      ? `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_import_payees p ON p.import_id = t.import_id AND p.id = t.payee_id WHERE t.import_id = ? AND t.payee_id IS NOT NULL AND p.id IS NULL LIMIT 1`
+      : `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_payees p ON p.id = t.payee_id WHERE t.import_id = ? AND t.payee_id IS NOT NULL AND p.id IS NULL LIMIT 1`;
+    const categorySql = includes('categories')
+      ? `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_import_categories c ON c.import_id = t.import_id AND c.id = t.category_id WHERE t.import_id = ? AND t.category_id IS NOT NULL AND c.id IS NULL LIMIT 1`
+      : `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_categories c ON c.id = t.category_id WHERE t.import_id = ? AND t.category_id IS NOT NULL AND c.id IS NULL LIMIT 1`;
+    if ((await database.prepare(accountSql).bind(importId).first()) !== null) {
+      fail('Import transaction references a missing account');
+    }
+    if ((await database.prepare(payeeSql).bind(importId).first()) !== null) {
+      fail('Import transaction references a missing payee');
+    }
+    if ((await database.prepare(categorySql).bind(importId).first()) !== null) {
+      fail('Import transaction references a missing category');
+    }
+    if (
+      (await database
+        .prepare(
+          `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_import_transactions p ON p.import_id = t.import_id AND p.id = t.parent_id WHERE t.import_id = ? AND t.parent_id IS NOT NULL AND p.id IS NULL LIMIT 1`,
+        )
+        .bind(importId)
+        .first()) !== null
+    ) {
+      fail('Import transaction references a missing parent transaction');
+    }
+    if (
+      (await database
+        .prepare(
+          `SELECT t.id FROM budget_import_transactions t LEFT JOIN budget_import_transactions p ON p.import_id = t.import_id AND p.id = t.transferred_id WHERE t.import_id = ? AND t.transferred_id IS NOT NULL AND p.id IS NULL LIMIT 1`,
+        )
+        .bind(importId)
+        .first()) !== null
+    ) {
+      fail('Import transaction references a missing transfer counterpart');
+    }
+  }
+  if (selected.some(table => !isCoreTable(table))) {
+    const record = await database
+      .prepare(
+        `SELECT record_key FROM budget_import_records WHERE import_id = ? AND (json_valid(row_json) = 0 OR json_type(row_json) != 'object') LIMIT 1`,
+      )
+      .bind(importId)
+      .first();
+    if (record !== null) fail('Import record is not a JSON object');
+    const duplicate = await database
+      .prepare(
+        `SELECT record_key FROM budget_import_records WHERE import_id = ? GROUP BY table_name, record_key HAVING COUNT(*) > 1 LIMIT 1`,
+      )
+      .bind(importId)
+      .first();
+    if (duplicate !== null) fail('Import contains duplicate record keys');
+  }
+}
+
+function isCoreTable(table: BudgetImportTable): boolean {
+  return [
+    'accounts',
+    'category-groups',
+    'categories',
+    'payees',
+    'transactions',
+  ].includes(table);
+}
+
+async function validateUniqueStagedIds(
+  database: D1Database,
+  table: BudgetImportTable,
+  importId: string,
+): Promise<void> {
+  let row: unknown;
+  if (table === 'accounts') {
+    row = await database
+      .prepare(
+        'SELECT id FROM budget_import_accounts WHERE import_id = ? GROUP BY id HAVING COUNT(*) > 1 LIMIT 1',
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'category-groups') {
+    row = await database
+      .prepare(
+        'SELECT id FROM budget_import_category_groups WHERE import_id = ? GROUP BY id HAVING COUNT(*) > 1 LIMIT 1',
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'categories') {
+    row = await database
+      .prepare(
+        'SELECT id FROM budget_import_categories WHERE import_id = ? GROUP BY id HAVING COUNT(*) > 1 LIMIT 1',
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'payees') {
+    row = await database
+      .prepare(
+        'SELECT id FROM budget_import_payees WHERE import_id = ? GROUP BY id HAVING COUNT(*) > 1 LIMIT 1',
+      )
+      .bind(importId)
+      .first();
+  } else {
+    row = await database
+      .prepare(
+        'SELECT id FROM budget_import_transactions WHERE import_id = ? GROUP BY id HAVING COUNT(*) > 1 LIMIT 1',
+      )
+      .bind(importId)
+      .first();
+  }
+  if (row !== null) throw new Error('Import contains duplicate row ids');
+}
+
+async function validateStagedCoreRows(
+  database: D1Database,
+  table: BudgetImportTable,
+  importId: string,
+): Promise<void> {
+  let row: unknown;
+  if (table === 'transactions') {
+    row = await database
+      .prepare(
+        `SELECT id FROM budget_import_transactions WHERE import_id = ? AND (id IS NULL OR id = '' OR typeof(amount) != 'integer' OR (date IS NOT NULL AND typeof(date) != 'integer') OR (tombstone NOT IN (0, 1))) LIMIT 1`,
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'accounts') {
+    row = await database
+      .prepare(
+        "SELECT id FROM budget_import_accounts WHERE import_id = ? AND (id IS NULL OR id = '') LIMIT 1",
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'category-groups') {
+    row = await database
+      .prepare(
+        "SELECT id FROM budget_import_category_groups WHERE import_id = ? AND (id IS NULL OR id = '') LIMIT 1",
+      )
+      .bind(importId)
+      .first();
+  } else if (table === 'categories') {
+    row = await database
+      .prepare(
+        "SELECT id FROM budget_import_categories WHERE import_id = ? AND (id IS NULL OR id = '') LIMIT 1",
+      )
+      .bind(importId)
+      .first();
+  } else {
+    row = await database
+      .prepare(
+        "SELECT id FROM budget_import_payees WHERE import_id = ? AND (id IS NULL OR id = '') LIMIT 1",
+      )
+      .bind(importId)
+      .first();
+  }
+  if (row !== null) throw new Error('Import row is invalid');
 }
 
 function entityTables(changes: BudgetEntityChanges): Array<{
