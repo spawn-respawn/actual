@@ -6,6 +6,7 @@ const encoder = new TextEncoder();
 export type HostedAuthEnv = {
   DB?: D1Database;
   SINGLE_USER_TOKEN?: string;
+  DISABLE_LEGACY_SINGLE_USER_TOKEN?: string;
 };
 
 export type HostedPrincipal =
@@ -19,7 +20,11 @@ export async function authenticateHostedRequest(
 ): Promise<HostedPrincipal | Response> {
   const token = requestToken(request, options.bodyToken);
   if (token === null) return unauthorizedResponse();
-  if (env.SINGLE_USER_TOKEN !== undefined && token === env.SINGLE_USER_TOKEN) {
+  if (
+    env.SINGLE_USER_TOKEN !== undefined &&
+    token === env.SINGLE_USER_TOKEN &&
+    env.DISABLE_LEGACY_SINGLE_USER_TOKEN !== 'true'
+  ) {
     return { kind: 'legacy-owner' };
   }
   if (!env.DB) return unauthorizedResponse();

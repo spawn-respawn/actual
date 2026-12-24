@@ -524,7 +524,7 @@ type CloudflareEntityChanges = {
   payeeMerges?: Array<{ targetId: string; mergeIds: string[] }>;
 };
 
-function normalizeTransactionChanges(
+export function normalizeTransactionChanges(
   name: string,
   args: unknown,
 ): {
@@ -559,7 +559,7 @@ function normalizeTransactionChanges(
   return null;
 }
 
-function normalizeEntityChanges(
+export function normalizeEntityChanges(
   name: string,
   args: unknown,
   result: unknown,

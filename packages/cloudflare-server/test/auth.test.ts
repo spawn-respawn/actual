@@ -3,6 +3,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { authenticateHostedRequest } from '../src/auth/hosted-auth';
 import type { Env as WorkerEnv } from '../src/index';
 
 const workerEnv = env as unknown as WorkerEnv;
@@ -65,6 +66,21 @@ beforeEach(async () => {
     workerEnv.DB.prepare('DELETE FROM auth_methods'),
     workerEnv.DB.prepare('DELETE FROM users'),
   ]);
+});
+
+describe('legacy token migration gate', () => {
+  it('rejects the static token when legacy fallback is disabled', async () => {
+    const request = new Request('https://example.com/budget/snapshot', {
+      headers: { Authorization: 'Bearer development-token' },
+    });
+    const response = await authenticateHostedRequest(request, {
+      DB: workerEnv.DB,
+      SINGLE_USER_TOKEN: 'development-token',
+      DISABLE_LEGACY_SINGLE_USER_TOKEN: 'true',
+    });
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(401);
+  });
 });
 
 describe('account auth parity', () => {

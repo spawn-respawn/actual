@@ -1322,4 +1322,227 @@ describe('D1BudgetRepository', () => {
     expect(afterTransactions.accounts).toHaveLength(1);
     expect(afterTransactions.categories).toHaveLength(1);
   });
+  it('round-trips a realistic fixture with splits, schedules, rules, tags, allocations, and metadata', async () => {
+    const account = {
+      id: 'fixture-account',
+      name: 'Everyday Checking',
+      accountId: null,
+      balanceCurrent: 250000,
+      balanceAvailable: null,
+      balanceLimit: null,
+      mask: null,
+      officialName: null,
+      type: 'checking',
+      subtype: null,
+      bank: null,
+      sortOrder: 0,
+      offbudget: false,
+      closed: false,
+      tombstone: false,
+    };
+    const tx = (overrides: Record<string, unknown>) => ({
+      id: 'fixture-tx',
+      accountId: 'fixture-account',
+      payeeId: null,
+      categoryId: null,
+      amount: 0,
+      description: null,
+      notes: null,
+      date: 20270115,
+      tombstone: false,
+      financialId: null,
+      type: null,
+      location: null,
+      error: null,
+      importedDescription: null,
+      startingBalanceFlag: false,
+      transferredId: null,
+      sortOrder: null,
+      isParent: false,
+      isChild: false,
+      ...overrides,
+    });
+    await repository.importRows('fixture-import', 'accounts', [account], true);
+    await repository.importRows(
+      'fixture-import',
+      'category-groups',
+      [
+        {
+          id: 'fixture-group',
+          name: 'Living',
+          isIncome: false,
+          sortOrder: 0,
+          tombstone: false,
+          hidden: false,
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'categories',
+      [
+        {
+          id: 'fixture-food',
+          name: 'Food',
+          isIncome: false,
+          categoryGroupId: 'fixture-group',
+          sortOrder: 0,
+          tombstone: false,
+          hidden: false,
+          goalDef: null,
+          cleanupDef: null,
+          templateSettings: '{"source":"ui"}',
+        },
+        {
+          id: 'fixture-home',
+          name: 'Home',
+          isIncome: false,
+          categoryGroupId: 'fixture-group',
+          sortOrder: 1,
+          tombstone: false,
+          hidden: false,
+          goalDef: null,
+          cleanupDef: null,
+          templateSettings: null,
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'payees',
+      [
+        {
+          id: 'fixture-payee',
+          name: 'Corner Market',
+          transferAccountId: null,
+          favorite: true,
+          learnCategories: true,
+          tombstone: false,
+          category: 'fixture-food',
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'transactions',
+      [
+        tx({
+          id: 'fixture-split',
+          payeeId: 'fixture-payee',
+          amount: -3000,
+          isParent: true,
+          notes: '#groceries',
+        }),
+        tx({
+          id: 'fixture-split-food',
+          categoryId: 'fixture-food',
+          amount: -2000,
+          isChild: true,
+          parentId: 'fixture-split',
+        }),
+        tx({
+          id: 'fixture-split-home',
+          categoryId: 'fixture-home',
+          amount: -1000,
+          isChild: true,
+          parentId: 'fixture-split',
+        }),
+        tx({
+          id: 'fixture-scheduled',
+          payeeId: 'fixture-payee',
+          categoryId: 'fixture-food',
+          amount: -1500,
+          date: 20270201,
+          schedule: 'fixture-schedule',
+        }),
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'zero_budgets',
+      [
+        {
+          id: '202701-fixture-food',
+          month: 202701,
+          category: 'fixture-food',
+          amount: 20000,
+          carryover: 1,
+        },
+        {
+          id: '202702-fixture-food',
+          month: 202702,
+          category: 'fixture-food',
+          amount: 20000,
+          carryover: 1,
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'schedules',
+      [
+        {
+          id: 'fixture-schedule',
+          name: 'Rent',
+          next_date: 20270201,
+          posts_transaction: 1,
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'rules',
+      [
+        {
+          id: 'fixture-rule',
+          stage: 'pre',
+          conditions: [{ field: 'payee', op: 'is', value: 'fixture-payee' }],
+          actions: [{ op: 'set', field: 'category', value: 'fixture-food' }],
+          tombstone: 0,
+        },
+      ],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'tags',
+      [{ id: 'fixture-tag', tag: 'groceries', color: '#4caf50', hidden: 0 }],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'preferences',
+      [{ id: 'budgetType', value: 'envelope' }],
+      false,
+    );
+    await repository.importRows(
+      'fixture-import',
+      'payee_locations',
+      [
+        {
+          id: 'fixture-location',
+          payee_id: 'fixture-payee',
+          latitude: 40.7,
+          longitude: -74.0,
+        },
+      ],
+      false,
+    );
+    await repository.commitImport('fixture-import');
+    const snapshot = await repository.getSnapshot();
+    expect(snapshot.accounts).toHaveLength(1);
+    expect(snapshot.transactions).toHaveLength(4);
+    expect(snapshot.tables.zero_budgets).toHaveLength(2);
+    expect(snapshot.tables.schedules).toHaveLength(1);
+    expect(snapshot.tables.rules).toHaveLength(1);
+    expect(snapshot.tables.tags).toHaveLength(1);
+    expect(snapshot.tables.preferences).toHaveLength(1);
+    expect(snapshot.tables.payee_locations).toHaveLength(1);
+  });
 });

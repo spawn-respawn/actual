@@ -12,6 +12,7 @@ export type CorsProxyEnv = {
   DB?: D1Database;
   ENVIRONMENT?: string;
   SINGLE_USER_TOKEN?: string;
+  DISABLE_LEGACY_SINGLE_USER_TOKEN?: string;
   GITHUB_TOKEN?: string;
   CORS_PROXY_ENABLED?: string;
   CORS_PROXY_ALLOWED_ORIGINS?: string;
@@ -218,7 +219,11 @@ async function authorizeProxyRequest(
       request.headers.get('origin'),
     );
   }
-  if (env.SINGLE_USER_TOKEN !== undefined && token === env.SINGLE_USER_TOKEN) {
+  if (
+    env.SINGLE_USER_TOKEN !== undefined &&
+    token === env.SINGLE_USER_TOKEN &&
+    env.DISABLE_LEGACY_SINGLE_USER_TOKEN !== 'true'
+  ) {
     return null;
   }
   if (!env.DB) {

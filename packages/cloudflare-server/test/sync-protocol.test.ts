@@ -125,6 +125,7 @@ describe('Cloudflare /sync protocol', () => {
       SyncResponseSchema,
       new Uint8Array(await duplicate.arrayBuffer()),
     );
+    expect(duplicateResponse.merkle).toBe(firstResponse.merkle);
     expect(duplicateResponse.messages).toHaveLength(1);
     expect(duplicateResponse.messages[0]?.timestamp).toBe(ts1);
     expect(duplicateResponse.messages[0]?.content).toEqual(content1);
@@ -146,6 +147,7 @@ describe('Cloudflare /sync protocol', () => {
       SyncResponseSchema,
       new Uint8Array(await second.arrayBuffer()),
     );
+    expect(secondResponse.merkle).not.toBe(firstResponse.merkle);
     expect(secondResponse.messages).toHaveLength(0);
 
     const pull = await syncRequest({
@@ -264,6 +266,50 @@ describe('Cloudflare /sync protocol', () => {
     });
     expect(reset.status).toBe(200);
     expect((await readGroup()).messages).toHaveLength(0);
+  });
+
+  it('serializes concurrent sync requests and deduplicates repeated messages', async () => {
+    await workerEnv.DB.prepare(
+      "UPDATE budget_files SET current_group_id = 'group-concurrent' WHERE id = 'file1'",
+    ).run();
+    const binding = workerEnv.SYNC_GROUPS;
+    if (!binding) throw new Error('SYNC_GROUPS binding required');
+    const stub = binding.get(binding.idFromName('group-concurrent'));
+    await stub.fetch('https://sync-group/', { method: 'DELETE' });
+    const ts1 = new Timestamp(1565374471910, 0, 'client1').toString();
+    const ts2 = new Timestamp(1565374471911, 0, 'client2').toString();
+    const makeRequest = (timestamp: string) =>
+      syncRequest({
+        fileId: 'file1',
+        groupId: 'group-concurrent',
+        keyId: 'key1',
+        since: '0',
+        messages: [
+          create(MessageEnvelopeSchema, {
+            timestamp,
+            isEncrypted: false,
+            content: new TextEncoder().encode(timestamp),
+          }),
+        ],
+      });
+    const responses = await Promise.all([
+      makeRequest(ts1),
+      makeRequest(ts1),
+      makeRequest(ts2),
+    ]);
+    expect(responses.every(response => response.status === 200)).toBe(true);
+    const pull = await syncRequest({
+      fileId: 'file1',
+      groupId: 'group-concurrent',
+      keyId: 'key1',
+      since: '0',
+      messages: [],
+    });
+    const body = fromBinary(
+      SyncResponseSchema,
+      new Uint8Array(await pull.arrayBuffer()),
+    );
+    expect(body.messages.map(message => message.timestamp)).toEqual([ts1, ts2]);
   });
 });
 

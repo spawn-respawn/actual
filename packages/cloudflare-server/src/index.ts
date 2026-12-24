@@ -81,6 +81,7 @@ export type Env = {
   SESSION_SIGNING_KEY?: string;
   SESSION_TTL_SECONDS?: string | number;
   SINGLE_USER_TOKEN?: string;
+  DISABLE_LEGACY_SINGLE_USER_TOKEN?: string;
   GITHUB_TOKEN?: string;
   LOG_REQUESTS?: string;
   CORS_PROXY_ENABLED?: string;

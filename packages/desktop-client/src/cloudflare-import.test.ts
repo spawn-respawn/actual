@@ -4,6 +4,8 @@ import {
   hasHostedCloudflareBudget,
   isCloudflareHealthResponse,
   mutationTablesFor,
+  normalizeEntityChanges,
+  normalizeTransactionChanges,
 } from './cloudflare-import';
 
 const storage = new Map<string, string>();
@@ -109,5 +111,208 @@ describe('mutationTablesFor', () => {
     ]);
     expect(mutationTablesFor('transaction-move')).toEqual(['transactions']);
     expect(mutationTablesFor('unknown-command')).toBeNull();
+  });
+});
+
+describe('direct mutation mappings', () => {
+  it('normalizes transaction mutation handlers', () => {
+    expect(
+      normalizeTransactionChanges('transaction-add', {
+        id: 'txn-1',
+        acct: 'account-1',
+        amount: -250,
+        date: '2026-09-03',
+      }),
+    ).toEqual({
+      added: [
+        expect.objectContaining({
+          id: 'txn-1',
+          accountId: 'account-1',
+          amount: -250,
+          date: 20260903,
+        }),
+      ],
+    });
+    expect(
+      normalizeTransactionChanges('transaction-update', {
+        id: 'txn-1',
+        amount: -300,
+      }),
+    ).toEqual({
+      updated: [expect.objectContaining({ id: 'txn-1', amount: -300 })],
+    });
+    expect(
+      normalizeTransactionChanges('transaction-delete', { id: 'txn-1' }),
+    ).toEqual({
+      deleted: [{ id: 'txn-1' }],
+    });
+    expect(
+      normalizeTransactionChanges('transactions-batch-update', {
+        added: [{ id: 'txn-2', amount: 100 }],
+        updated: [{ id: 'txn-1', notes: 'updated' }],
+        deleted: [{ id: 'txn-3' }],
+      }),
+    ).toEqual({
+      added: [expect.objectContaining({ id: 'txn-2', amount: 100 })],
+      updated: [expect.objectContaining({ id: 'txn-1', notes: 'updated' })],
+      deleted: [{ id: 'txn-3' }],
+    });
+  });
+
+  it('normalizes account, category, and payee entity handlers', () => {
+    expect(
+      normalizeEntityChanges(
+        'account-create',
+        { name: 'Checking', offBudget: true },
+        'account-1',
+      ),
+    ).toEqual({
+      accounts: {
+        added: [
+          expect.objectContaining({
+            id: 'account-1',
+            name: 'Checking',
+            offbudget: true,
+          }),
+        ],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'account-update',
+        { id: 'account-1', name: 'Renamed' },
+        null,
+      ),
+    ).toEqual({
+      accounts: {
+        updated: [
+          expect.objectContaining({ id: 'account-1', name: 'Renamed' }),
+        ],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'account-close',
+        { id: 'account-1', transferAccountId: 'account-2' },
+        null,
+      ),
+    ).toEqual({
+      accountCloses: [
+        {
+          id: 'account-1',
+          transferAccountId: 'account-2',
+          categoryId: undefined,
+          forced: false,
+        },
+      ],
+    });
+    expect(
+      normalizeEntityChanges('account-reopen', { id: 'account-1' }, null),
+    ).toEqual({ accounts: { updated: [{ id: 'account-1', closed: false }] } });
+    expect(
+      normalizeEntityChanges(
+        'account-move',
+        { id: 'account-1', targetId: 'account-2' },
+        null,
+      ),
+    ).toEqual({ accountMoves: [{ id: 'account-1', targetId: 'account-2' }] });
+    expect(
+      normalizeEntityChanges(
+        'category-create',
+        { name: 'Food', isIncome: false, groupId: 'group-1' },
+        'category-1',
+      ),
+    ).toEqual({
+      categories: {
+        added: [
+          expect.objectContaining({
+            id: 'category-1',
+            name: 'Food',
+            categoryGroupId: 'group-1',
+          }),
+        ],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'category-update',
+        { id: 'category-1', name: 'Dining' },
+        null,
+      ),
+    ).toEqual({
+      categories: {
+        updated: [
+          expect.objectContaining({ id: 'category-1', name: 'Dining' }),
+        ],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'category-delete',
+        { id: 'category-1', transferId: 'category-2' },
+        null,
+      ),
+    ).toEqual({
+      categories: { deleted: [{ id: 'category-1', transferId: 'category-2' }] },
+    });
+    expect(
+      normalizeEntityChanges(
+        'category-group-create',
+        { name: 'Bills' },
+        'group-1',
+      ),
+    ).toEqual({
+      categoryGroups: {
+        added: [expect.objectContaining({ id: 'group-1', name: 'Bills' })],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'category-group-update',
+        { id: 'group-1', name: 'Monthly' },
+        null,
+      ),
+    ).toEqual({
+      categoryGroups: {
+        updated: [expect.objectContaining({ id: 'group-1', name: 'Monthly' })],
+      },
+    });
+    expect(
+      normalizeEntityChanges('category-group-delete', { id: 'group-1' }, null),
+    ).toEqual({
+      categoryGroups: { deleted: [{ id: 'group-1', transferId: undefined }] },
+    });
+    expect(
+      normalizeEntityChanges('payee-create', { name: 'Shop' }, 'payee-1'),
+    ).toEqual({
+      payees: {
+        added: [expect.objectContaining({ id: 'payee-1', name: 'Shop' })],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'payees-batch-change',
+        {
+          updated: [{ id: 'payee-1', name: 'Store' }],
+          deleted: [{ id: 'payee-2' }],
+        },
+        null,
+      ),
+    ).toEqual({
+      payees: {
+        added: [],
+        updated: [expect.objectContaining({ id: 'payee-1', name: 'Store' })],
+        deleted: [{ id: 'payee-2' }],
+      },
+    });
+    expect(
+      normalizeEntityChanges(
+        'payees-merge',
+        { targetId: 'payee-1', mergeIds: ['payee-2'] },
+        null,
+      ),
+    ).toEqual({
+      payeeMerges: [{ targetId: 'payee-1', mergeIds: ['payee-2'] }],
+    });
   });
 });
