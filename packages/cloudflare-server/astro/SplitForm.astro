@@ -1,13 +1,13 @@
 ---
 import type { readLedgerSplit } from '#server/budget/ledger-splits';
 
-interface Props {
+type Props = {
   split: NonNullable<Awaited<ReturnType<typeof readLedgerSplit>>>;
   categories: { id: string; name: string }[];
   error: string;
   cancelHref: string;
   money: (cents: number) => string;
-}
+};
 const { split, categories, error, cancelHref, money } = Astro.props;
 const lines = split.lines.length ? split.lines : [
   { id: '', amount: split.amount, category: split.category, notes: '' },

@@ -16,7 +16,8 @@
     "backend": "readonly",
     "importScripts": "readonly",
     "FS": "readonly",
-    "__APP_VERSION__": "readonly"
+    "__APP_VERSION__": "readonly",
+    "Astro": "readonly"
   },
   "rules": {
     // Import sorting

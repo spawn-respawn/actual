@@ -1,11 +1,11 @@
 ---
 import type { readBudgetCategories } from '#server/budget/budget-categories';
 
-interface Props {
+type Props = {
   groups: Awaited<ReturnType<typeof readBudgetCategories>>;
   returnHref: string;
   error: string;
-}
+};
 const { groups, returnHref, error } = Astro.props;
 ---
 <main id="main" class="category-manager">

@@ -40,6 +40,7 @@
     "typecheck": "tsgo -b && tsc-strict"
   },
   "dependencies": {
+    "@actual-app/components": "file:../component-library",
     "@actual-app/core": "file:../loot-core",
     "@actual-app/crdt": "^3.1.1",
     "@effect/sql-d1": "^0.50.0",

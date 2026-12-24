@@ -153,7 +153,10 @@ function predicates(
   return items.length === 1 ? items[0] : { kind, items };
 }
 
-type Projection = { name: string; field: TransactionField | 'total' | 'count' };
+type Projection = {
+  name: string;
+  field: TransactionField | 'total' | 'count' | 'runningTotal';
+};
 
 function projections(selections: unknown[]): Projection[] {
   return selections.flatMap(expression => {
@@ -164,6 +167,9 @@ function projections(selections: unknown[]): Projection[] {
     return Object.entries(expression).map(([name, value]): Projection => {
       if (record(value)) {
         if (value.$sum === '$amount') return { name, field: 'total' };
+        if (value.$sumOver === '$amount') {
+          return { name, field: 'runningTotal' };
+        }
         if (value.$count === '*' || value.$count === '$id') {
           return { name, field: 'count' };
         }
@@ -178,8 +184,14 @@ function project(
   selection: Projection[],
 ): TransactionReadRow {
   return {
+    ...(selection.some(({ field }) => field === 'runningTotal')
+      ? { id: row.id }
+      : {}),
     ...Object.fromEntries(
-      selection.map(({ name, field }) => [name, row[field]]),
+      selection.map(({ name, field }) => [
+        name,
+        field === 'runningTotal' ? row.__runningTotal : row[field],
+      ]),
     ),
     ...(row._unmatched ? { _unmatched: true } : {}),
     ...(Array.isArray(row.subtransactions)
@@ -202,10 +214,23 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
     selections.length && !selections.includes('*')
       ? projections(selections)
       : null;
-  const fields =
+  const hasRunningTotal =
+    selection?.some(({ field }) => field === 'runningTotal') ?? false;
+  const selectedFields =
     selection?.flatMap(({ field }) =>
-      field === 'total' || field === 'count' ? [] : [field],
+      field === 'total' || field === 'count' || field === 'runningTotal'
+        ? []
+        : [field],
     ) ?? null;
+  const fields = hasRunningTotal
+    ? [
+        ...new Set<TransactionField>([
+          ...(selectedFields ?? []),
+          'id',
+          'amount',
+        ]),
+      ]
+    : selectedFields;
   const dimensions = Array.isArray(query.groupExpressions)
     ? query.groupExpressions.map(readField)
     : [];
@@ -258,7 +283,7 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
             : [],
         };
   const body = JSON.stringify(spec);
-  const rows = await reuseAstroBudgetRead(
+  const rawRows = await reuseAstroBudgetRead(
     `transaction-reads:${body}`,
     async () => {
       const response = await fetch('/api/budget/transaction-reads', {
@@ -278,10 +303,27 @@ export async function readAstroTransactions(query: Record<string, unknown>) {
       return result.data;
     },
   );
+  const rows: Array<TransactionReadRow & { __runningTotal?: number }> =
+    hasRunningTotal
+      ? (() => {
+          let running = 0;
+          return rawRows
+            .map((row, index) => {
+              return { row, index };
+            })
+            .reverse()
+            .map(({ row, index }) => {
+              running += typeof row.amount === 'number' ? row.amount : 0;
+              return { row: { ...row, __runningTotal: running }, index };
+            })
+            .sort((a, b) => a.index - b.index)
+            .map(item => item.row);
+        })()
+      : rawRows;
   const data =
     query.calculation === true
       ? selection?.[0] && rows.length
-        ? (rows[0][selection[0].field] ?? 0)
+        ? ((rows[0] as Record<string, unknown>)[selection[0].field] ?? 0)
         : null
       : selection
         ? rows.map(row => project(row, selection))

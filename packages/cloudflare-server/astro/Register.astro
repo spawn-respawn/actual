@@ -1,7 +1,7 @@
 ---
 import type { readLedger } from '../src/budget/ledger';
 
-interface Props {
+type Props = {
   entries: Awaited<ReturnType<typeof readLedger>>['entries'];
   showAccount: boolean;
   search: string;
@@ -14,7 +14,7 @@ interface Props {
   transferHref: (id: string) => string;
   editId: string | null;
   returnHref: string;
-}
+};
 const { entries, showAccount, search, page, hasNext, href, money, editHref, splitHref, transferHref, editId, returnHref } = Astro.props;
 const dateLabel = (date: number | null) =>
   date ? String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$2/$3/$1') : '';

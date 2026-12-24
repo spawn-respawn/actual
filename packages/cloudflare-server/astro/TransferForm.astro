@@ -1,13 +1,13 @@
 ---
 import type { readLedgerTransfer } from '#server/budget/ledger-transfers';
 
-interface Props {
+type Props = {
   transfer: NonNullable<Awaited<ReturnType<typeof readLedgerTransfer>>>;
   cancelHref: string;
   error: string;
   accounts: { id: string; name: string }[];
   categories: { id: string; name: string }[];
-}
+};
 const { transfer, cancelHref, error, accounts, categories } = Astro.props;
 const date = String(transfer.date ?? '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const [from, to] = transfer.amount < 0 ? [transfer.account, transfer.pairedAccount] : [transfer.pairedAccount, transfer.account];

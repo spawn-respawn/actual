@@ -16,10 +16,10 @@ import CategoryManager from '../CategoryManager.astro';
 import { changeBudgetCategory, parseCategoryChange, readBudgetCategories } from '#server/budget/budget-categories';
 import { parseAllocationEdit, setBudgetAllocation } from '#server/budget/budget-allocation';
 import { moveBudgetMoney, parseBudgetMove } from '#server/budget/budget-move';
-import { parseBudgetMonth, readBudgetMonths } from '../../src/budget/budget-month';
+import { parseBudgetMonth, readBudgetMonths } from '#server/budget/budget-month';
 import { bindings } from '../bindings';
 import { ownerConfigured, ownerDigest, sessionCookie } from '../owner-session';
-import { addLedgerEntry, createLedgerAccount, parseAmount, readEditableEntry, readEntryOptions, readLedger, setEntriesCleared, updateLedgerEntry } from '../../src/budget/ledger';
+import { addLedgerEntry, createLedgerAccount, parseAmount, readEditableEntry, readEntryOptions, readLedger, setEntriesCleared, updateLedgerEntry } from '#server/budget/ledger';
 
 const { DB, SINGLE_USER_TOKEN } = bindings;
 const configured = ownerConfigured(bindings) && DB && SINGLE_USER_TOKEN;

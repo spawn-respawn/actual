@@ -1,7 +1,7 @@
 ---
 import type { readBudgetMonths } from '../src/budget/budget-month';
 
-interface Props {
+type Props = {
   budgets: Awaited<ReturnType<typeof readBudgetMonths>>;
   month: string;
   monthCount: number;
@@ -14,7 +14,7 @@ interface Props {
   error: string;
   moveDraft?: { month: string; from: string; to: string; amount: string; action: string };
   moveError: string;
-}
+};
 const { budgets, month, monthCount, currentMonth, money, manageHref, editing, editingMonth, draft, error, moveDraft, moveError } = Astro.props;
 const date = new Date(month + '-01T00:00:00Z');
 const format = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' });

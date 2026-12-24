@@ -1,7 +1,7 @@
 ---
 type Option = { id: string; name: string };
 
-interface Props {
+type Props = {
   entry: {
     account: string;
     date: string;
@@ -17,7 +17,7 @@ interface Props {
   error: string;
   cancelHref: string;
   editing?: boolean;
-}
+};
 const { entry, options, accounts, error, cancelHref, editing } = Astro.props;
 ---
 <form class="entry-form" method="post" aria-label={editing ? 'Edit transaction' : 'New transaction'}>

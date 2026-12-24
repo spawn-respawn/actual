@@ -336,7 +336,6 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
         onDeleteFilter={onDeleteFilter}
         conditionsOp={conditionsOp}
         onConditionsOpChange={onConditionsOpChange}
-        hideFilters={isAstroBudget}
         inlineContent={
           <>
             <IntervalSelector interval={interval} onChange={setInterval} />

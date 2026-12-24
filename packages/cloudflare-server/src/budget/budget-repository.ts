@@ -1493,6 +1493,13 @@ async function validateTransactionChanges(
   database: D1Database,
   changes: TransactionChanges,
 ): Promise<void> {
+  const changedIds = new Set<string>();
+  for (const transaction of [
+    ...(changes.added ?? []),
+    ...(changes.updated ?? []),
+  ]) {
+    if (typeof transaction.id === 'string') changedIds.add(transaction.id);
+  }
   for (const transaction of changes.added ?? []) {
     validateTransactionFields(transaction, 'Transaction added row');
     if (!transaction.id || !Number.isSafeInteger(transaction.amount)) {
@@ -1516,7 +1523,7 @@ async function validateTransactionChanges(
       transaction.categoryId,
       'Transaction category',
     );
-    await validateTransactionLinks(database, transaction);
+    await validateTransactionLinks(database, transaction, changedIds);
   }
   for (const transaction of changes.updated ?? []) {
     validateTransactionFields(transaction, 'Transaction update');
@@ -1545,7 +1552,7 @@ async function validateTransactionChanges(
       transaction.categoryId,
       'Transaction category',
     );
-    await validateTransactionLinks(database, transaction);
+    await validateTransactionLinks(database, transaction, changedIds);
   }
   for (const transaction of changes.deleted ?? []) {
     requireId(transaction.id, 'Transaction');
@@ -1638,19 +1645,26 @@ function validateTransactionFields(
 async function validateTransactionLinks(
   database: D1Database,
   transaction: Record<string, unknown>,
+  changedIds: Set<string>,
 ): Promise<void> {
-  await validateReference(
-    database,
-    'budget_transactions',
-    transaction.parentId as string | null | undefined,
-    'Transaction parent',
-  );
-  await validateReference(
-    database,
-    'budget_transactions',
-    transaction.transferredId as string | null | undefined,
-    'Transaction transfer counterpart',
-  );
+  const parentId = transaction.parentId as string | null | undefined;
+  if (parentId == null || !changedIds.has(parentId)) {
+    await validateReference(
+      database,
+      'budget_transactions',
+      parentId,
+      'Transaction parent',
+    );
+  }
+  const transferredId = transaction.transferredId as string | null | undefined;
+  if (transferredId == null || !changedIds.has(transferredId)) {
+    await validateReference(
+      database,
+      'budget_transactions',
+      transferredId,
+      'Transaction transfer counterpart',
+    );
+  }
 }
 
 async function validateEntityChanges(

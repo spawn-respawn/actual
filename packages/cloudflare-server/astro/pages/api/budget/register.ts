@@ -51,6 +51,28 @@ export const GET: APIRoute = async context => {
     `).all();
     return json({ data: results });
   }
+  if (kind === 'common-payees') {
+    const cutoffDate = new Date();
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 84);
+    const cutoff = Number(
+      cutoffDate.toISOString().slice(0, 10).replaceAll('-', ''),
+    );
+    const { results } = await DB.prepare(`
+      SELECT p.id, p.name, p.favorite, p.learn_categories, p.category,
+        NULL AS transfer_acct, TRUE AS common
+      FROM budget_payees p
+      JOIN budget_transactions t ON t.payee_id = p.id
+        AND t.tombstone = 0 AND t.pending = 0 AND t.is_child = 0
+        AND t.date > ?
+      WHERE p.tombstone = 0 AND length(p.name) > 0
+      GROUP BY p.id
+      ORDER BY COUNT(t.id) DESC, p.name COLLATE NOCASE
+      LIMIT 10
+    `)
+      .bind(cutoff)
+      .all();
+    return json({ data: results });
+  }
   if (kind === 'payees') {
     const { results } = await DB.prepare(`
       SELECT p.id, coalesce(a.name, p.name) AS name, p.transfer_acct, p.favorite, p.learn_categories, p.category

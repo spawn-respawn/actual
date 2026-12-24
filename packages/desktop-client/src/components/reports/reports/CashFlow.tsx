@@ -288,7 +288,6 @@ function CashFlowInner({ widget }: CashFlowInnerProps) {
         firstDayOfWeekIdx={firstDayOfWeekIdx}
         granularities={['month', 'day']}
         mode={mode}
-        hideFilters={isAstroBudget}
         show1Month
         onChangeDates={onChangeDates}
         onApply={onApplyFilter}

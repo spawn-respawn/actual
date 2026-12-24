@@ -88,6 +88,8 @@
     "oxlint-tsgolint": "^0.25.0",
     "p-limit": "^7.3.0",
     "prompts": "^2.4.2",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"
   },
@@ -95,6 +97,8 @@
     "glob-hasher-linux-arm64-gnu": "1.4.2"
   },
   "overrides": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
     "serialize-javascript": "^7.0.5",
     "socks": ">=2.8.3",
     "webpackbar": "^7.0.0"

@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
+import { moveScheduleOrder } from '#server/budget/register-maintenance';
 import {
   changeScheduleOccurrence,
   postOneTimeSchedule,
@@ -39,9 +40,20 @@ export const PATCH: APIRoute = async context => {
       input.action !== 'post-transaction' &&
       input.action !== 'post-transaction-today' &&
       input.action !== 'restart' &&
-      input.action !== 'skip')
+      input.action !== 'skip' &&
+      input.action !== 'move')
   ) {
     return new Response(null, { status: 400 });
+  }
+  if (input.action === 'move') {
+    const targetId =
+      'targetId' in input &&
+      (typeof input.targetId === 'string' || input.targetId === null)
+        ? input.targetId
+        : null;
+    return new Response(null, {
+      status: (await moveScheduleOrder(DB, input.id, targetId)) ? 204 : 409,
+    });
   }
   if (input.action === 'skip' || input.action === 'restart') {
     return new Response(null, {

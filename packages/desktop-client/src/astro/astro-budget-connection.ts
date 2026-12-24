@@ -1,12 +1,18 @@
 import { BudgetMonthSchema } from '@actual-app/cloudflare-server/budget-month-schema';
 import type { BudgetMonth } from '@actual-app/cloudflare-server/budget-month-schema';
+import { getCurrency } from '@actual-app/core/shared/currencies';
 import {
   currentMonth as getCurrentMonth,
   sheetForMonth,
 } from '@actual-app/core/shared/months';
 import { extractScheduleConds } from '@actual-app/core/shared/schedules';
 import { extractTagsForFilter } from '@actual-app/core/shared/tags';
-import { amountToInteger } from '@actual-app/core/shared/util';
+import {
+  amountToInteger,
+  getNumberFormat,
+  integerToAmount,
+} from '@actual-app/core/shared/util';
+import type { NumberFormats } from '@actual-app/core/shared/util';
 import type {
   CategoryGroupEntity,
   NoteEntity,
@@ -30,6 +36,88 @@ const recordReads = {
 } as const;
 
 const decodeBudgetMonth = Schema.decodeUnknownOption(BudgetMonthSchema);
+
+function legacyBudgetMonth(budget: BudgetMonth) {
+  const envelope = 'toBudget' in budget.summary ? budget.summary : null;
+  const tracking = 'budgetedIncome' in budget.summary ? budget.summary : null;
+  return {
+    month: budget.month,
+    incomeAvailable: envelope?.available ?? tracking?.budgetedIncome ?? 0,
+    lastMonthOverspent: envelope?.lastMonthOverspent ?? 0,
+    forNextMonth: envelope?.buffered ?? 0,
+    totalBudgeted:
+      budget.mode === 'envelope'
+        ? -budget.totals.budgeted
+        : budget.totals.budgeted,
+    toBudget: envelope?.toBudget ?? 0,
+    fromLastMonth: envelope?.fromLastMonth ?? 0,
+    totalIncome: budget.summary.income,
+    totalSpent: budget.totals.activity,
+    totalBalance: budget.totals.balance,
+    categoryGroups: budget.groups.map(group => {
+      const common = {
+        id: group.id,
+        name: group.name,
+        income: group.income,
+        is_income: Boolean(group.income),
+        hidden: group.hidden,
+        budgeted: group.totals.budgeted,
+        balance: group.totals.balance,
+      };
+      if (group.income) {
+        return {
+          ...common,
+          received: group.totals.activity,
+          categories: group.categories.map(category => ({
+            ...category,
+            is_income: Boolean(category.income),
+            budgeted: category.budgeted,
+            received: category.activity,
+            balance: category.balance,
+            carryover: Number(category.carryover),
+          })),
+        };
+      }
+      return {
+        ...common,
+        spent: group.totals.activity,
+        categories: group.categories.map(category => ({
+          ...category,
+          is_income: Boolean(category.income),
+          budgeted: category.budgeted,
+          spent: category.activity,
+          balance: category.balance,
+          carryover: Number(category.carryover),
+        })),
+      };
+    }),
+  };
+}
+
+function localeNumberFormat(locale: string): NumberFormats {
+  const parts = new Intl.NumberFormat(locale || 'en-US').formatToParts(
+    1000000.23,
+  );
+  const group = parts.find(part => part.type === 'group')?.value ?? ',';
+  const decimal = parts.find(part => part.type === 'decimal')?.value ?? '.';
+  if (decimal === '.' && group === ',') return 'comma-dot';
+  if (decimal === ',' && group === '.') return 'dot-comma';
+  if (decimal === ',' && group.trim() === '') return 'space-comma';
+  if (decimal === '.' && (group === "'" || group === '\u2019')) {
+    return 'apostrophe-dot';
+  }
+  return 'comma-dot';
+}
+
+function localeNumberDefaults(locale: string) {
+  const parts = new Intl.NumberFormat(locale || 'en-US').formatToParts(
+    1000000.23,
+  );
+  return {
+    thousandsSeparator: parts.find(part => part.type === 'group')?.value ?? ',',
+    decimalSeparator: parts.find(part => part.type === 'decimal')?.value ?? '.',
+  };
+}
 
 function toCells(budget: BudgetMonth) {
   const { totals, summary, groups } = budget;
@@ -152,6 +240,7 @@ export function createAstroBudgetConnection() {
   >();
   const observedMonths = new Set<string>();
   let statementUpload: { path: string; contents: ArrayBuffer } | undefined;
+  const uploads = new Map<string, ArrayBuffer>();
   const currentMonth = getCurrentMonth();
   const storageFlags = new URLSearchParams(window.location.search);
   const supportsOpfs =
@@ -222,6 +311,235 @@ export function createAstroBudgetConnection() {
       metadataKey,
       JSON.stringify({ ...readMetadata(), ...prefs }),
     );
+  }
+
+  async function formulaPreferences(args: Record<string, unknown>) {
+    const prefs = (await (await budgetRequest('preferences')).json()) as Record<
+      string,
+      unknown
+    >;
+    const value = (key: string) => {
+      const raw = prefs[key];
+      return raw === null || raw === undefined ? null : String(raw);
+    };
+    const selectedLocale =
+      typeof args.selectedLocale === 'string' ? args.selectedLocale.trim() : '';
+    const browserLocale =
+      typeof args.browserLocale === 'string' ? args.browserLocale.trim() : '';
+    const locale = selectedLocale || browserLocale || 'en-US';
+    const isCurrencyFeatureEnabled = value('flags.currency') === 'true';
+    const currencyCode = value('defaultCurrencyCode');
+    const currencyFromPreference =
+      isCurrencyFeatureEnabled && currencyCode
+        ? getCurrency(currencyCode)
+        : null;
+    const allowedFormats = new Set([
+      'comma-dot',
+      'dot-comma',
+      'space-comma',
+      'apostrophe-dot',
+      'comma-dot-in',
+    ]);
+    const rawNumberFormat = value('numberFormat');
+    const formatValue =
+      rawNumberFormat && allowedFormats.has(rawNumberFormat)
+        ? (rawNumberFormat as NumberFormats)
+        : null;
+    const currency = currencyFromPreference ?? getCurrency('USD');
+    const numberFormat =
+      formatValue ?? currency.numberFormat ?? localeNumberFormat(locale);
+    const numberFormatSettings = getNumberFormat({ format: numberFormat });
+    const defaults = localeNumberDefaults(locale);
+    const hideFraction = value('hideFraction') === 'true';
+    const symbolPositionValue = value('currencySymbolPosition');
+    const spaceEnabledValue = value('currencySpaceBetweenAmountAndSymbol');
+    const shouldUseCurrencyPreferences = currencyFromPreference !== null;
+    return {
+      currency,
+      numberFormat,
+      decimalPlaces: hideFraction ? 0 : currency.decimalPlaces,
+      thousandsSeparator:
+        numberFormatSettings.thousandsSeparator || defaults.thousandsSeparator,
+      decimalSeparator:
+        numberFormatSettings.decimalSeparator || defaults.decimalSeparator,
+      locale,
+      currencySymbolPosition: shouldUseCurrencyPreferences
+        ? symbolPositionValue === 'after'
+          ? ('after' as const)
+          : ('before' as const)
+        : ('before' as const),
+      currencySpaceBetweenAmountAndSymbol: shouldUseCurrencyPreferences
+        ? spaceEnabledValue === 'true'
+        : false,
+    };
+  }
+
+  function exportQueryCsv(data: Array<Record<string, unknown>>) {
+    const parentsChildCount = new Map<unknown, number>();
+    const childSplitOrder = new Map<unknown, number>();
+    for (const trans of data) {
+      if (trans.IsChild) {
+        const childNumber = (parentsChildCount.get(trans.ParentId) ?? 0) + 1;
+        childSplitOrder.set(trans.Id, childNumber);
+        parentsChildCount.set(trans.ParentId, childNumber);
+      }
+    }
+    const rows = data.map(trans => ({
+      Account: trans.Account,
+      Date: trans.Date,
+      Payee: trans.Payee,
+      Notes: trans.IsParent
+        ? '(SPLIT INTO ' +
+          (parentsChildCount.get(trans.Id) ?? 0) +
+          ') ' +
+          (trans.Notes || '')
+        : trans.IsChild
+          ? '(SPLIT ' +
+            (childSplitOrder.get(trans.Id) ?? 0) +
+            ' OF ' +
+            (parentsChildCount.get(trans.ParentId) ?? 0) +
+            ') ' +
+            (trans.Notes || '')
+          : trans.Notes,
+      Category_Group: trans.CategoryGroup,
+      Category: trans.Category,
+      Amount: trans.IsParent
+        ? 0
+        : trans.Amount == null
+          ? 0
+          : integerToAmount(trans.Amount as number),
+      Split_Amount: trans.IsParent
+        ? integerToAmount(trans.Amount as number)
+        : 0,
+      Cleared:
+        trans.Reconciled === true
+          ? 'Reconciled'
+          : trans.Cleared === true
+            ? 'Cleared'
+            : 'Not cleared',
+    }));
+    const headers = [
+      'Account',
+      'Date',
+      'Payee',
+      'Notes',
+      'Category_Group',
+      'Category',
+      'Amount',
+      'Split_Amount',
+      'Cleared',
+    ];
+    const csvValue = (value: unknown) => {
+      if (value === null || value === undefined) return '';
+      let text = String(value);
+      if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) {
+        text = "'" + text;
+      }
+      return /[",\n\r]/.test(text)
+        ? '"' + text.replaceAll('"', '""') + '"'
+        : text;
+    };
+    return (
+      [
+        headers,
+        ...rows.map(row => headers.map(key => row[key as keyof typeof row])),
+      ]
+        .map(row => row.map(csvValue).join(','))
+        .join('\n') + '\n'
+    );
+  }
+
+  async function importDashboard(args: Record<string, unknown>) {
+    const filePath = args.filePath;
+    const dashboardPageId = args.dashboardPageId;
+    if (typeof filePath !== 'string' || typeof dashboardPageId !== 'string') {
+      throw new Error('Invalid dashboard import');
+    }
+    const contents = uploads.get(filePath);
+    if (!contents) throw new Error('Dashboard import file not found');
+    const parsed = JSON.parse(new TextDecoder().decode(contents)) as {
+      version?: unknown;
+      widgets?: unknown;
+    };
+    if (parsed.version !== 1 || !Array.isArray(parsed.widgets)) {
+      throw new Error('Invalid dashboard file');
+    }
+    const widgets = parsed.widgets as Array<Record<string, unknown>>;
+    if (widgets.length > 100) throw new Error('Too many widgets');
+    const existingReportsResponse = await fetch('/api/budget/reports');
+    const existingReports =
+      (
+        (await existingReportsResponse.json()) as {
+          data?: Array<{ id: string }>;
+        }
+      ).data ?? [];
+    for (const widget of widgets) {
+      if (
+        !widget ||
+        typeof widget !== 'object' ||
+        typeof widget.type !== 'string' ||
+        !Number.isInteger(widget.x) ||
+        !Number.isInteger(widget.y) ||
+        !Number.isInteger(widget.width) ||
+        !Number.isInteger(widget.height)
+      ) {
+        throw new Error('Invalid dashboard widget');
+      }
+      if (widget.type === 'custom-report') {
+        const meta = widget.meta;
+        if (!meta || typeof meta !== 'object' || !('id' in meta)) {
+          throw new Error('Invalid dashboard custom report');
+        }
+        const metaRecord = meta as Record<string, unknown>;
+        const reportId =
+          typeof metaRecord.id === 'string'
+            ? metaRecord.id
+            : crypto.randomUUID();
+        const create = !existingReports.some(report => report.id === reportId);
+        const response = await fetch('/api/budget/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: create ? 'create' : 'update',
+            report: { ...metaRecord, id: reportId },
+          }),
+        });
+        if (!response.ok) throw new Error('Could not import custom report');
+        const result = (await response.json()) as { id?: unknown };
+        widget.meta = {
+          id: typeof result.id === 'string' ? result.id : reportId,
+        };
+      }
+    }
+    const existingWidgetsResponse = await fetch(
+      '/api/budget/dashboard?table=dashboard',
+    );
+    const existingWidgets = (await existingWidgetsResponse.json()) as {
+      data?: Array<Record<string, unknown>>;
+    };
+    const current = (existingWidgets.data ?? []).filter(
+      widget => widget.dashboard_page_id === dashboardPageId,
+    );
+    for (const widget of current) {
+      await fetch('/api/budget/dashboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove-widget', id: widget.id }),
+      });
+    }
+    for (const widget of widgets) {
+      const response = await fetch('/api/budget/dashboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add-widget',
+          widget: { ...widget, dashboard_page_id: dashboardPageId },
+        }),
+      });
+      if (!response.ok) throw new Error('Could not import dashboard widget');
+    }
+    clearAstroBudgetReads();
+    return { status: 'ok' };
   }
 
   function budgetName() {
@@ -302,8 +620,8 @@ export function createAstroBudgetConnection() {
       return Object.entries(value as Record<string, unknown>).every(
         ([key, condition]) => {
           if (key === '$and' || key === '$or') {
-            if (!Array.isArray(condition)) return false;
-            const matched = condition.map(matchesExpression);
+            const list = Array.isArray(condition) ? condition : [condition];
+            const matched = list.map(matchesExpression);
             return key === '$and'
               ? matched.every(Boolean)
               : matched.some(Boolean);
@@ -420,6 +738,112 @@ export function createAstroBudgetConnection() {
   }
 
   const bindingQueries = new Map<string, Record<string, unknown>>();
+
+  type MetadataProjection =
+    | { kind: 'field'; name: string; field: string }
+    | { kind: 'all' }
+    | { kind: 'sum'; name: string; field: string }
+    | { kind: 'count'; name: string; field?: string };
+
+  function metadataField(expression: unknown): string {
+    if (typeof expression !== 'string' || !expression) {
+      throw new Error('Unsupported metadata field');
+    }
+    return expression.startsWith('$') ? expression.slice(1) : expression;
+  }
+
+  function metadataProjections(expressions: unknown): MetadataProjection[] {
+    if (!Array.isArray(expressions)) return [];
+    return expressions.flatMap(expression => {
+      if (typeof expression === 'string') {
+        if (expression === '*') {
+          return [{ kind: 'all' }] as MetadataProjection[];
+        }
+        return [
+          { kind: 'field', name: expression, field: metadataField(expression) },
+        ] as MetadataProjection[];
+      }
+      if (
+        !expression ||
+        typeof expression !== 'object' ||
+        Array.isArray(expression)
+      ) {
+        throw new Error('Invalid metadata projection');
+      }
+      return Object.entries(expression as Record<string, unknown>).map(
+        ([name, value]): MetadataProjection => {
+          if (value && typeof value === 'object' && !Array.isArray(value)) {
+            const computed = value as Record<string, unknown>;
+            if (typeof computed.$sum === 'string') {
+              return { kind: 'sum', name, field: metadataField(computed.$sum) };
+            }
+            if (typeof computed.$count === 'string') {
+              return {
+                kind: 'count',
+                name,
+                field:
+                  computed.$count === '*'
+                    ? undefined
+                    : metadataField(computed.$count),
+              };
+            }
+            if (typeof computed.$id === 'string') {
+              return {
+                kind: 'field',
+                name,
+                field: metadataField(computed.$id),
+              };
+            }
+            const field = metadataField(value);
+            return { kind: 'field', name, field };
+          }
+          return { kind: 'field', name, field: metadataField(value) };
+        },
+      );
+    });
+  }
+
+  type MetadataValue = string | number | boolean | null | undefined;
+
+  function metadataGroupKey(
+    row: Record<string, unknown>,
+    expression: unknown,
+  ): MetadataValue {
+    const read = (field: string): MetadataValue => {
+      const value = row[field];
+      if (typeof value === 'string') return value;
+      if (typeof value === 'number') return value;
+      if (typeof value === 'boolean') return value;
+      if (value === null) return null;
+      return undefined;
+    };
+    if (typeof expression === 'string') {
+      return read(metadataField(expression));
+    }
+    if (
+      expression &&
+      typeof expression === 'object' &&
+      !Array.isArray(expression)
+    ) {
+      const value = expression as Record<string, unknown>;
+      if (typeof value.$id === 'string') {
+        return read(metadataField(value.$id));
+      }
+      if (typeof value.$month === 'string' && value.$month === '$date') {
+        const date = read('date');
+        return typeof date === 'string' ? date.slice(0, 7) : date;
+      }
+      if (typeof value.$year === 'string' && value.$year === '$date') {
+        const date = read('date');
+        return typeof date === 'string' ? date.slice(0, 4) : date;
+      }
+      if (typeof value.$day === 'string' && value.$day === '$date') {
+        return read('date');
+      }
+    }
+    return read(String(expression));
+  }
+
   function projectMetadata(
     rows: Array<Record<string, unknown>>,
     args: Record<string, unknown>,
@@ -430,19 +854,130 @@ export function createAstroBudgetConnection() {
     const offset = typeof args.offset === 'number' ? args.offset : 0;
     const end =
       typeof args.limit === 'number' ? offset + args.limit : undefined;
-    const fields = Array.isArray(args.selectExpressions)
-      ? args.selectExpressions.filter(
-          (field): field is string => typeof field === 'string',
-        )
+    const projections = metadataProjections(args.selectExpressions);
+    const groups = Array.isArray(args.groupExpressions)
+      ? args.groupExpressions
       : [];
-    const data = rows
-      .filter(row => rowMatchesFilters(row, filters))
-      .slice(offset, end);
-    return fields.length && !fields.includes('*')
-      ? data.map(row =>
-          Object.fromEntries(fields.map(field => [field, row[field]])),
-        )
-      : data;
+    const hasAggregate = projections.some(
+      projection => projection.kind === 'sum' || projection.kind === 'count',
+    );
+    const filtered = rows.filter(row => rowMatchesFilters(row, filters));
+    const grouped = groups.length > 0 || hasAggregate;
+
+    let data: Array<Record<string, unknown>>;
+    if (grouped) {
+      const buckets = new Map<
+        string,
+        { group: unknown[]; rows: Array<Record<string, unknown>> }
+      >();
+      for (const row of filtered) {
+        const group = groups.map(expression =>
+          metadataGroupKey(row, expression),
+        );
+        const key = JSON.stringify(group);
+        const bucket = buckets.get(key) ?? { group, rows: [] };
+        bucket.rows.push(row);
+        buckets.set(key, bucket);
+      }
+      data = [...buckets.values()].map(({ group, rows: bucketRows }) => {
+        if (projections.length === 0) return { ...bucketRows[0] };
+        const projected: Record<string, unknown> = {};
+        for (const projection of projections) {
+          if (projection.kind === 'all') {
+            Object.assign(projected, bucketRows[0]);
+            continue;
+          }
+          if (projection.kind === 'sum') {
+            projected[projection.name] = bucketRows.reduce((sum, row) => {
+              const value = row[projection.field];
+              return sum + (typeof value === 'number' ? value : 0);
+            }, 0);
+            continue;
+          }
+          if (projection.kind === 'count') {
+            const countField = projection.field;
+            projected[projection.name] = countField
+              ? bucketRows.filter(row => row[countField] != null).length
+              : bucketRows.length;
+            continue;
+          }
+          const groupIndex = groups.findIndex(expression => {
+            let field: string;
+            if (typeof expression === 'string') {
+              field = metadataField(expression);
+            } else if (
+              expression &&
+              typeof expression === 'object' &&
+              '$id' in expression
+            ) {
+              field = metadataField(
+                (expression as Record<string, unknown>).$id,
+              );
+            } else if (
+              expression &&
+              typeof expression === 'object' &&
+              '$month' in expression
+            ) {
+              field = metadataField(
+                (expression as Record<string, unknown>).$month,
+              );
+            } else {
+              field = metadataField(expression);
+            }
+            return field === projection.field;
+          });
+          projected[projection.name] =
+            groupIndex >= 0
+              ? group[groupIndex]
+              : bucketRows[0]?.[projection.field];
+        }
+        return projected;
+      });
+    } else if (
+      projections.length > 0 &&
+      !projections.some(p => p.kind === 'all')
+    ) {
+      data = filtered.map(row => {
+        const projected: Record<string, unknown> = {};
+        for (const projection of projections) {
+          if (projection.kind === 'field') {
+            projected[projection.name] = row[projection.field];
+          }
+        }
+        return projected;
+      });
+    } else {
+      data = filtered.map(row => ({ ...row }));
+    }
+
+    if (Array.isArray(args.orderExpressions)) {
+      for (const expression of args.orderExpressions) {
+        if (typeof expression === 'string') continue;
+        if (
+          !expression ||
+          typeof expression !== 'object' ||
+          Array.isArray(expression)
+        ) {
+          continue;
+        }
+        for (const [field, direction] of Object.entries(
+          expression as Record<string, unknown>,
+        )) {
+          if (direction !== 'asc' && direction !== 'desc') continue;
+          const multiplier = direction === 'desc' ? -1 : 1;
+          data.sort((a, b) => {
+            const left = a[field];
+            const right = b[field];
+            if (left === right) return 0;
+            if (left == null) return 1;
+            if (right == null) return -1;
+            return (left < right ? -1 : left > right ? 1 : 0) * multiplier;
+          });
+        }
+      }
+    }
+
+    return data.slice(offset, end);
   }
 
   async function handle({ name, args = {} }: Command) {
@@ -455,6 +990,10 @@ export function createAstroBudgetConnection() {
         );
       case 'payees-get': {
         const response = await budgetRequest('register?kind=payees');
+        return (await response.json()).data;
+      }
+      case 'common-payees-get': {
+        const response = await budgetRequest('register?kind=common-payees');
         return (await response.json()).data;
       }
       case 'tags-get': {
@@ -541,7 +1080,12 @@ export function createAstroBudgetConnection() {
                   id: args.id,
                   ...(name === 'account-reopen'
                     ? { closed: false }
-                    : { name: args.name, offbudget: args.offbudget }),
+                    : {
+                        name: args.name,
+                        ...(args.offbudget !== undefined
+                          ? { offbudget: Boolean(args.offbudget) }
+                          : {}),
+                      }),
                 },
               ],
             },
@@ -741,14 +1285,15 @@ export function createAstroBudgetConnection() {
           path: `/uploads/${args.filename}`,
           contents: args.contents,
         };
+        uploads.set(statementUpload.path, args.contents);
         return null;
       }
       case 'transactions-parse-file': {
-        if (
-          !statementUpload ||
-          args.filepath !== statementUpload.path ||
-          statementUpload.contents.byteLength > 2_000_000
-        ) {
+        const upload =
+          typeof args.filepath === 'string'
+            ? uploads.get(args.filepath)
+            : undefined;
+        if (!upload || upload.byteLength > 2_000_000) {
           return {
             errors: [
               {
@@ -762,8 +1307,8 @@ export function createAstroBudgetConnection() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            filename: statementUpload.path,
-            contents: new TextDecoder().decode(statementUpload.contents),
+            filename: args.filepath,
+            contents: new TextDecoder().decode(upload),
             options: args.options ?? {},
           }),
         });
@@ -778,15 +1323,29 @@ export function createAstroBudgetConnection() {
       }
       case 'transactions-import':
       case 'api/transactions-add': {
+        const opts =
+          args.opts && typeof args.opts === 'object'
+            ? (args.opts as Record<string, unknown>)
+            : {};
         const body = {
           account: args.accountId,
           rows: args.transactions,
           preview: args.isPreview === true,
           reconcile: name === 'transactions-import',
-          reimportDeleted: Boolean(
-            (args.opts as { reimportDeleted?: boolean } | undefined)
-              ?.reimportDeleted,
-          ),
+          reimportDeleted:
+            typeof opts.reimportDeleted === 'boolean'
+              ? opts.reimportDeleted
+              : undefined,
+          defaultCleared:
+            typeof opts.defaultCleared === 'boolean'
+              ? opts.defaultCleared
+              : undefined,
+          payeeNameNormalization:
+            typeof opts.payeeNameNormalization === 'string'
+              ? opts.payeeNameNormalization
+              : undefined,
+          runTransfers: args.runTransfers,
+          learnCategories: args.learnCategories,
         };
         if (body.preview) {
           const response = await budgetRequest('statement', {
@@ -804,6 +1363,74 @@ export function createAstroBudgetConnection() {
         ]);
         return { added: [], updated: [], deleted: [] };
       }
+      case 'transaction-add':
+        return write('transactions/batch', 'POST', { added: [args] }, [
+          'transactions',
+        ]);
+      case 'transaction-update':
+        return write('transactions/batch', 'POST', { updated: [args] }, [
+          'transactions',
+        ]);
+      case 'transaction-delete':
+        return write(
+          'transactions/batch',
+          'POST',
+          { deleted: [{ id: args.id }] },
+          ['transactions'],
+        );
+      case 'transaction-move':
+        return write('transactions/move', 'POST', args, ['transactions']);
+      case 'transactions-merge': {
+        const ids = Array.isArray(args)
+          ? args
+              .map(row =>
+                row && typeof row === 'object' && 'id' in row
+                  ? (row as { id?: unknown }).id
+                  : undefined,
+              )
+              .filter((id): id is string => typeof id === 'string')
+          : [];
+        const result = (await write('transactions/merge', 'POST', { ids }, [
+          'transactions',
+        ])) as { id?: string } | null;
+        return result?.id;
+      }
+      case 'transactions-export-query': {
+        const query = args.query;
+        if (!query || typeof query !== 'object' || Array.isArray(query)) {
+          throw new Error('Invalid transaction export query');
+        }
+        const state = query as Record<string, unknown>;
+        const tableOptions =
+          state.tableOptions &&
+          typeof state.tableOptions === 'object' &&
+          !Array.isArray(state.tableOptions)
+            ? (state.tableOptions as Record<string, unknown>)
+            : {};
+        const { data } = await readAstroTransactions({
+          ...state,
+          tableOptions: { ...tableOptions, splits: 'all' },
+          selectExpressions: [
+            { Id: 'id' },
+            { Account: 'account.name' },
+            { Date: 'date' },
+            { Payee: 'payee.name' },
+            { ParentId: 'parent_id' },
+            { IsParent: 'is_parent' },
+            { IsChild: 'is_child' },
+            { SortOrder: 'sort_order' },
+            { Notes: 'notes' },
+            { CategoryGroup: 'category.group.name' },
+            { Category: 'category.name' },
+            { Amount: 'amount' },
+            { Cleared: 'cleared' },
+            { Reconciled: 'reconciled' },
+          ],
+        });
+        return exportQueryCsv(data as Array<Record<string, unknown>>);
+      }
+      case 'tools/fix-split-transactions':
+        return write('repair', 'POST', {}, ['transactions']);
       case 'get-earliest-transaction':
       case 'get-latest-transaction': {
         const unit =
@@ -863,6 +1490,8 @@ export function createAstroBudgetConnection() {
         const snapshot = await response.json();
         return { data: JSON.stringify(snapshot), warnings: [] };
       }
+      case 'formula-load-user-preferences':
+        return formulaPreferences(args);
       case 'preferences/get':
         return (await budgetRequest('preferences')).json();
       case 'preferences/save':
@@ -1035,7 +1664,8 @@ export function createAstroBudgetConnection() {
         });
       case 'notes-get':
         return readNote(args.id);
-      case 'notes-save': {
+      case 'notes-save':
+      case 'notes-save-undoable': {
         if (!localNotes) {
           return write('notes', 'PUT', { id: args.id, note: args.note });
         }
@@ -1054,6 +1684,10 @@ export function createAstroBudgetConnection() {
         syncNotes();
         return result;
       }
+      case 'api/budget-month': {
+        const { budget } = await readMonth(month);
+        return legacyBudgetMonth(budget);
+      }
       case 'envelope-budget-month':
       case 'tracking-budget-month': {
         const { cells } = await readMonth(month);
@@ -1061,6 +1695,15 @@ export function createAstroBudgetConnection() {
           name: `${sheetForMonth(month)}!${field}`,
           value,
         }));
+      }
+      case 'forecast/generate': {
+        const response = await fetch('/api/budget/forecast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(args),
+        });
+        if (!response.ok) throw new Error('Could not generate forecast');
+        return response.json();
       }
       case 'get-cell': {
         const { sheetName, name: field } = args;
@@ -1182,6 +1825,8 @@ export function createAstroBudgetConnection() {
               : 'delete';
         return write('filters', 'POST', { action, filter: args });
       }
+      case 'dashboard-import':
+        return importDashboard(args);
       case 'dashboard-create':
       case 'dashboard-delete':
       case 'dashboard-rename':
@@ -1323,6 +1968,13 @@ export function createAstroBudgetConnection() {
         window.dispatchEvent(new Event('actual-d1-schedules-changed'));
         return result;
       }
+      case 'schedule/move':
+        return write(
+          'schedules',
+          'PATCH',
+          { id: args.id, action: 'move', targetId: args.targetId ?? null },
+          ['schedules'],
+        );
       // Non-persistent feature queries used by the existing budget grid.
       case 'create-query': {
         const query = args.query;

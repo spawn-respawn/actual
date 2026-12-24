@@ -92,7 +92,10 @@ export function cashFlowByDate(
     spreadsheet: ReturnType<typeof useSpreadsheet>,
     setData: (data: ReturnType<typeof recalculate>) => void,
   ) => {
-    if (isAstroBudget) {
+    if (
+      isAstroBudget &&
+      new URLSearchParams(window.location.search).get('cashFlowSqlite') === '1'
+    ) {
       const data = await readHostedCashFlow(start, fixedEnd, isConcise);
       setData(recalculate(data, start, fixedEnd, isConcise, locale, format));
       return;

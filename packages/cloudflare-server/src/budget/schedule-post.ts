@@ -14,7 +14,10 @@ function ledgerDay(date: Date) {
   return Number(date.toISOString().slice(0, 10).replaceAll('-', ''));
 }
 
-function nextOccurrence(value: unknown, onOrAfter: number): number | null {
+export function nextOccurrence(
+  value: unknown,
+  onOrAfter: number,
+): number | null {
   if (typeof value === 'string') return parseLedgerDate(value);
   if (!value || typeof value !== 'object') return null;
   const config = value as RecurConfig;

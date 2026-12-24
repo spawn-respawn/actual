@@ -11,9 +11,18 @@ export function useDashboardWidget<W extends DashboardWidgetEntity>({
   id,
   type,
 }: UseDashboardWidgetProps<W>) {
-  return useQuery({
+  const enabled = !!id && !!type;
+  const query = useQuery({
     ...dashboardQueries.listDashboardWidgets<W>(),
     select: widgets => widgets.find(w => w.id === id && w.type === type),
-    enabled: !!id && !!type,
+    enabled,
   });
+  return enabled
+    ? query
+    : {
+        ...query,
+        isPending: false,
+        isLoading: false,
+        status: 'success' as const,
+      };
 }

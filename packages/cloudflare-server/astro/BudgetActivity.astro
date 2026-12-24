@@ -1,12 +1,12 @@
 ---
 import type { readBudgetActivity } from '#server/budget/budget-activity';
 
-interface Props {
+type Props = {
   activity: Awaited<ReturnType<typeof readBudgetActivity>>;
   month: string;
   returnHref: string;
   money: (cents: number) => string;
-}
+};
 const { activity, month, returnHref, money } = Astro.props;
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 const pageHref = (page: number) => {
