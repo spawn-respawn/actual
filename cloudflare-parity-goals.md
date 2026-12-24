@@ -86,7 +86,7 @@ after the behavior is implemented and covered by tests.
 - [x] Add source/destination count, relationship, hash, timestamp digest, and Merkle verification tests.
 - [x] Add fresh-browser, reload, offline/local-first, and stale-local-state browser tests.
 - [x] Add concurrent mutation and multi-device sync tests.
-- [ ] Add desktop Electron coverage for hosted configuration and fallback behavior.
+- [x] Add desktop Electron coverage for hosted configuration and fallback behavior.
 - [x] Add production-like migration, backup, restore, and rollback rehearsal tests.
 
 ## Reference Scope
