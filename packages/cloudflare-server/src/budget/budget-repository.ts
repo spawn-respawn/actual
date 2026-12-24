@@ -1,5 +1,7 @@
 import { Effect } from 'effect';
 
+import { createBudgetRecordStore } from '#server/budget/budget-record-store';
+import type { AllBudgetRecordEntry } from '#server/budget/budget-record-store';
 import {
   additionalBudgetTables as ADDITIONAL_BUDGET_TABLES,
   coreTables,
@@ -372,66 +374,59 @@ type BudgetTransactionImportRow = TransactionRow & {
   raw_synced_data: string | null;
 };
 
-type BudgetRecordRow = {
-  table_name: AdditionalBudgetTable;
-  record_key: string;
-  row_json: string;
-};
-
 export class D1BudgetRepository {
-  constructor(private readonly database: D1Database) {}
+  private readonly records: ReturnType<typeof createBudgetRecordStore>;
+
+  constructor(private readonly database: D1Database) {
+    this.records = createBudgetRecordStore(database);
+  }
 
   async getSnapshot(): Promise<BudgetSnapshot> {
     const [
-      accounts,
-      categoryGroups,
-      categories,
-      payees,
-      transactions,
+      [accounts, categoryGroups, categories, payees, transactions, revision],
       records,
-      revision,
-    ] = await withD1Client(this.database, sql =>
-      Effect.all(
-        [
-          sql.unsafe<BudgetAccountRow>(
-            `SELECT id, name, account_id, balance_current, balance_available,
-              balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
-              closed, tombstone, account_sync_source, last_reconciled, last_sync,
-              bank_sync_status, account_group_id
-             FROM budget_accounts ORDER BY id`,
-          ),
-          sql.unsafe<BudgetCategoryGroupRow>(
-            `SELECT id, name, is_income, sort_order, tombstone, hidden
-             FROM budget_category_groups ORDER BY sort_order, id`,
-          ),
-          sql.unsafe<BudgetCategoryRow>(
-            `SELECT id, name, is_income, category_group_id, sort_order, tombstone,
-              hidden, goal_def, cleanup_def, template_settings
-             FROM budget_categories ORDER BY sort_order, id`,
-          ),
-          sql.unsafe<BudgetPayeeRow>(
-            `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
-             FROM budget_payees ORDER BY name, id`,
-          ),
-          sql.unsafe<BudgetTransactionImportRow>(
-            `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
-              financial_id, type, location, error, imported_description,
-              starting_balance_flag, transferred_id, sort_order, is_parent,
-              is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
-              raw_synced_data
-             FROM budget_transactions ORDER BY date, id`,
-          ),
-          sql.unsafe<BudgetRecordRow>(
-            'SELECT table_name, record_key, row_json FROM budget_records ORDER BY table_name, record_key',
-          ),
-          sql.unsafe<{ revision: number }>(
-            'SELECT revision FROM budget_revisions WHERE id = ?',
-            ['hosted-budget'],
-          ),
-        ],
-        { concurrency: 'unbounded' },
+    ] = await Promise.all([
+      withD1Client(this.database, sql =>
+        Effect.all(
+          [
+            sql.unsafe<BudgetAccountRow>(
+              `SELECT id, name, account_id, balance_current, balance_available,
+                balance_limit, mask, official_name, type, subtype, bank, sort_order, offbudget,
+                closed, tombstone, account_sync_source, last_reconciled, last_sync,
+                bank_sync_status, account_group_id
+               FROM budget_accounts ORDER BY id`,
+            ),
+            sql.unsafe<BudgetCategoryGroupRow>(
+              `SELECT id, name, is_income, sort_order, tombstone, hidden
+               FROM budget_category_groups ORDER BY sort_order, id`,
+            ),
+            sql.unsafe<BudgetCategoryRow>(
+              `SELECT id, name, is_income, category_group_id, sort_order, tombstone,
+                hidden, goal_def, cleanup_def, template_settings
+               FROM budget_categories ORDER BY sort_order, id`,
+            ),
+            sql.unsafe<BudgetPayeeRow>(
+              `SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
+               FROM budget_payees ORDER BY name, id`,
+            ),
+            sql.unsafe<BudgetTransactionImportRow>(
+              `SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
+                financial_id, type, location, error, imported_description,
+                starting_balance_flag, transferred_id, sort_order, is_parent,
+                is_child, tombstone, parent_id, cleared, pending, reconciled, schedule,
+                raw_synced_data
+               FROM budget_transactions ORDER BY date, id`,
+            ),
+            sql.unsafe<{ revision: number }>(
+              'SELECT revision FROM budget_revisions WHERE id = ?',
+              ['hosted-budget'],
+            ),
+          ],
+          { concurrency: 'unbounded' },
+        ),
       ),
-    );
+      this.records.readAll(),
+    ]);
 
     return {
       accounts: accounts.map(toAccountImport),
@@ -445,12 +440,7 @@ export class D1BudgetRepository {
   }
 
   async getRevision(): Promise<number> {
-    const [row] = await runD1Query<{ revision: number }>(
-      this.database,
-      'SELECT revision FROM budget_revisions WHERE id = ?',
-      ['hosted-budget'],
-    );
-    return row?.revision ?? 0;
+    return this.records.getRevision();
   }
 
   private async assertRevision(expectedRevision: number | undefined) {
@@ -466,10 +456,7 @@ export class D1BudgetRepository {
   }
 
   private revisionStatement() {
-    return this.database.prepare(
-      `UPDATE budget_revisions SET revision = revision + 1
-         WHERE id = 'hosted-budget'`,
-    );
+    return this.records.statements.revision('always');
   }
 
   async replaceSnapshot(
@@ -630,18 +617,8 @@ export class D1BudgetRepository {
         );
       } else {
         statements.push(
-          this.database
-            .prepare('DELETE FROM budget_records WHERE table_name = ?')
-            .bind(table),
-          this.database
-            .prepare(
-              `INSERT OR REPLACE INTO budget_records
-                 (table_name, record_key, row_json)
-               SELECT table_name, record_key, row_json
-               FROM budget_import_records
-               WHERE import_id = ? AND table_name = ?`,
-            )
-            .bind(importId, table),
+          this.records.statements.deleteTable(table),
+          this.records.statements.copyFromStaging(importId, table),
         );
       }
     }
@@ -1021,7 +998,7 @@ export class D1BudgetRepository {
       this.database.prepare('DELETE FROM budget_categories'),
       this.database.prepare('DELETE FROM budget_category_groups'),
       this.database.prepare('DELETE FROM budget_accounts'),
-      this.database.prepare('DELETE FROM budget_records'),
+      this.records.statements.deleteAll(),
       this.database
         .prepare(
           `INSERT OR REPLACE INTO budget_accounts
@@ -1074,13 +1051,7 @@ export class D1BudgetRepository {
           FROM budget_import_transactions WHERE import_id = ?`,
         )
         .bind(importId),
-      this.database
-        .prepare(
-          `INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json)
-           SELECT table_name, record_key, row_json
-           FROM budget_import_records WHERE import_id = ?`,
-        )
-        .bind(importId),
+      this.records.statements.copyFromStaging(importId),
       this.revisionStatement(),
     ]);
 
@@ -1138,11 +1109,7 @@ export class D1BudgetRepository {
         this.database
           .prepare('SELECT COUNT(*) AS count FROM budget_transactions')
           .first<{ count: number }>(),
-        this.database
-          .prepare(
-            'SELECT table_name, COUNT(*) AS count FROM budget_records GROUP BY table_name',
-          )
-          .all<{ table_name: string; count: number }>(),
+        this.records.countByTable(),
       ]);
     const counts: BudgetImportCounts = {
       accounts: accounts?.count ?? 0,
@@ -1151,10 +1118,8 @@ export class D1BudgetRepository {
       payees: payees?.count ?? 0,
       transactions: transactions?.count ?? 0,
     };
-    if (tables.results.length > 0) {
-      counts.tables = Object.fromEntries(
-        tables.results.map(row => [row.table_name, row.count]),
-      );
+    if (Object.keys(tables).length > 0) {
+      counts.tables = tables;
     }
     return counts;
   }
@@ -1200,12 +1165,9 @@ async function countTableRows(
       .prepare('SELECT COUNT(*) AS count FROM budget_transactions')
       .first<{ count: number }>();
   } else {
-    row = await database
-      .prepare(
-        'SELECT COUNT(*) AS count FROM budget_records WHERE table_name = ?',
-      )
-      .bind(table)
-      .first<{ count: number }>();
+    row = {
+      count: await createBudgetRecordStore(database).count(table),
+    };
   }
   return row?.count ?? 0;
 }
@@ -1807,14 +1769,10 @@ async function validateEntityRow(
     ) {
       fail('Account group is invalid');
     }
-    const group = await database
-      .prepare(
-        `SELECT 1 FROM budget_records
-         WHERE table_name = 'account_groups' AND record_key = ?
-           AND COALESCE(json_extract(row_json, '$.tombstone'), 0) = 0`,
-      )
-      .bind(source.accountGroupId)
-      .first();
+    const group = await createBudgetRecordStore(database).read(
+      'account_groups',
+      source.accountGroupId,
+    );
     if (group === null) fail('Account group not found');
   }
   if (table === 'payees') {
@@ -2105,28 +2063,14 @@ async function addPayeeMergeStatements(
       .bind(mergeJson),
   );
 
-  const { results } = await database
-    .prepare(
-      `SELECT record_key, row_json FROM budget_records
-       WHERE table_name = 'payee_mapping'`,
-    )
-    .all<{ record_key: string; row_json: string }>();
+  const records = createBudgetRecordStore(database);
+  const entries = await records.list('payee_mapping', {
+    includeTombstoned: true,
+    onInvalid: 'skip',
+  });
   const covered = new Set<string>();
-  for (const record of results) {
-    let row: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(record.row_json);
-      if (
-        parsed === null ||
-        typeof parsed !== 'object' ||
-        Array.isArray(parsed)
-      ) {
-        continue;
-      }
-      row = parsed as Record<string, unknown>;
-    } catch {
-      continue;
-    }
+  for (const record of entries) {
+    const row = record.value;
     const targetField =
       typeof row.targetId === 'string'
         ? 'targetId'
@@ -2134,7 +2078,7 @@ async function addPayeeMergeStatements(
           ? 'target_id'
           : 'targetId';
     const rowId = typeof row.id === 'string' ? row.id : null;
-    const recordKeyIsSource = mergeSet.has(record.record_key);
+    const recordKeyIsSource = mergeSet.has(record.id);
     const rowIdIsSource = rowId !== null && mergeSet.has(rowId);
     const targetIsSource =
       typeof row[targetField] === 'string' &&
@@ -2148,15 +2092,8 @@ async function addPayeeMergeStatements(
     ) {
       row.targetId = merge.targetId;
     }
-    statements.push(
-      database
-        .prepare(
-          `UPDATE budget_records SET row_json = ?
-           WHERE table_name = 'payee_mapping' AND record_key = ?`,
-        )
-        .bind(JSON.stringify(row), record.record_key),
-    );
-    covered.add(record.record_key);
+    statements.push(records.statements.put('payee_mapping', record.id, row));
+    covered.add(record.id);
     if (rowId !== null && (rowIdIsSource || recordKeyIsSource)) {
       covered.add(rowId);
     }
@@ -2164,15 +2101,10 @@ async function addPayeeMergeStatements(
   for (const sourceId of mergeIds) {
     if (covered.has(sourceId)) continue;
     statements.push(
-      database
-        .prepare(
-          `INSERT OR REPLACE INTO budget_records
-           (table_name, record_key, row_json) VALUES ('payee_mapping', ?, ?)`,
-        )
-        .bind(
-          sourceId,
-          JSON.stringify({ id: sourceId, targetId: merge.targetId }),
-        ),
+      records.statements.put('payee_mapping', sourceId, {
+        id: sourceId,
+        targetId: merge.targetId,
+      }),
     );
   }
 }
@@ -2376,14 +2308,10 @@ async function remapRecordReferences(
   targetId: string,
 ): Promise<void> {
   if (sourceIds.length === 0) return;
-  const { results } = await database
-    .prepare(
-      'SELECT record_key, row_json FROM budget_records WHERE table_name = ?',
-    )
-    .bind(tableName)
-    .all<{ record_key: string; row_json: string }>();
-  for (const record of results) {
-    const row = JSON.parse(record.row_json) as Record<string, unknown>;
+  const records = createBudgetRecordStore(database);
+  const entries = await records.list(tableName, { includeTombstoned: true });
+  for (const record of entries) {
+    const row = record.value;
     let changed = false;
     for (const field of fields) {
       if (typeof row[field] === 'string' && sourceIds.includes(row[field])) {
@@ -2392,14 +2320,7 @@ async function remapRecordReferences(
       }
     }
     if (changed) {
-      statements.push(
-        database
-          .prepare(
-            `UPDATE budget_records SET row_json = ?
-             WHERE table_name = ? AND record_key = ?`,
-          )
-          .bind(JSON.stringify(row), tableName, record.record_key),
-      );
+      statements.push(records.statements.put(tableName, record.id, row));
     }
   }
 }
@@ -3289,17 +3210,16 @@ function toTransactionImport(
 }
 
 function recordsToTables(
-  records: readonly BudgetRecordRow[],
+  records: readonly AllBudgetRecordEntry[],
 ): Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> {
   const tables: Partial<Record<AdditionalBudgetTable, BudgetRecord[]>> =
     Object.fromEntries(
       ADDITIONAL_BUDGET_TABLES.map(table => [table, []]),
     ) as Partial<Record<AdditionalBudgetTable, BudgetRecord[]>>;
   for (const record of records) {
-    const rows = tables[record.table_name] ?? [];
-    const row = JSON.parse(record.row_json) as BudgetRecord;
-    rows.push(row);
-    tables[record.table_name] = rows;
+    const rows = tables[record.table] ?? [];
+    rows.push(record.value as BudgetRecord);
+    tables[record.table] = rows;
   }
   return tables;
 }

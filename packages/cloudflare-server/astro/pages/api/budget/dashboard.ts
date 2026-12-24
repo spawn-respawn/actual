@@ -2,6 +2,7 @@ import { DEFAULT_DASHBOARD_STATE } from '@actual-app/core/shared/dashboard';
 import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
+import { createBudgetRecordStore } from '#server/budget/budget-record-store';
 
 const widgetTypes = new Set([
   'net-worth-card',
@@ -51,18 +52,15 @@ export const GET: APIRoute = ownerRoute(async (context, DB) => {
   if (table !== 'dashboard' && table !== 'dashboard_pages') {
     return new Response(null, { status: 400 });
   }
-  const { results } = await DB.prepare(
-    "SELECT record_key AS id, row_json FROM budget_records WHERE table_name = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
-  )
-    .bind(table)
-    .all<{ id: string; row_json: string }>();
+  const store = createBudgetRecordStore(DB);
   try {
-    const data: Array<Record<string, unknown>> = results.map(row => ({
-      ...(table === 'dashboard'
-        ? decodeWidget(JSON.parse(row.row_json))
-        : JSON.parse(row.row_json)),
-      id: row.id,
-    }));
+    const entries = await store.list(table);
+    const data: Array<Record<string, unknown>> = entries.map(
+      ({ id, value }) => ({
+        ...(table === 'dashboard' ? decodeWidget(value) : value),
+        id,
+      }),
+    );
     data.sort(
       (a, b) =>
         Number(a.y ?? 0) - Number(b.y ?? 0) ||
@@ -78,6 +76,7 @@ export const GET: APIRoute = ownerRoute(async (context, DB) => {
 });
 
 export const POST: APIRoute = ownerRoute(async (context, DB) => {
+  const store = createBudgetRecordStore(DB);
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -92,27 +91,17 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
     table: 'dashboard' | 'dashboard_pages',
     id: string,
     row: Record<string, unknown>,
-  ) =>
-    DB.prepare(
-      'INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json) VALUES (?, ?, ?)',
-    ).bind(table, id, JSON.stringify({ ...row, id, tombstone: false }));
-  const get = async (table: string, id: string) =>
-    DB.prepare(
-      "SELECT row_json FROM budget_records WHERE table_name = ? AND record_key = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
-    )
-      .bind(table, id)
-      .first<{ row_json: string }>();
+  ) => store.statements.put(table, id, { ...row, id, tombstone: false });
+  const get = async (
+    table: 'dashboard' | 'dashboard_pages' | 'custom_reports',
+    id: string,
+  ) => (await store.read(table, id))?.value ?? null;
   async function widgetWrite(value: unknown, isNew: boolean) {
     if (!record(value) || (!isNew && !validId(value.id))) return { error: 400 };
     const id = isNew ? crypto.randomUUID() : (value.id as string);
     const old = isNew ? null : await get('dashboard', id);
     if (!isNew && !old) return { error: 404 };
-    let base: Record<string, unknown> = {};
-    try {
-      if (old) base = decodeWidget(JSON.parse(old.row_json));
-    } catch {
-      return { error: 500 };
-    }
+    const base: Record<string, unknown> = old ? decodeWidget(old) : {};
     const merged: Record<string, unknown> = { ...base, ...value };
     const {
       dashboard_page_id,
@@ -154,16 +143,16 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
     let left = x;
     let top = y;
     if (isNew && x === undefined && y === undefined) {
-      const last = await DB.prepare(`
-        SELECT coalesce(max(json_extract(row_json, '$.y') + json_extract(row_json, '$.height')), 0) AS bottom
-        FROM budget_records WHERE table_name = 'dashboard'
-          AND json_extract(row_json, '$.dashboard_page_id') = ?
-          AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0
-      `)
-        .bind(dashboard_page_id)
-        .first<number>('bottom');
+      const dashboard = await store.list('dashboard', { onInvalid: 'skip' });
+      const bottom = dashboard
+        .filter(({ value: row }) => row.dashboard_page_id === dashboard_page_id)
+        .reduce(
+          (max, { value: row }) =>
+            Math.max(max, Number(row.y ?? 0) + Number(row.height ?? 0)),
+          0,
+        );
       left = 0;
-      top = last ?? 0;
+      top = bottom;
     }
     if (!integer(left, 0, 12 - width) || !integer(top, 0, 1000000)) {
       return { error: 400 };
@@ -206,15 +195,9 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       }
       const old = await get('dashboard_pages', body.id);
       if (!old) return new Response(null, { status: 404 });
-      let row: Record<string, unknown>;
-      try {
-        row = JSON.parse(old.row_json);
-      } catch {
-        return new Response(null, { status: 500 });
-      }
       statements = [
         put('dashboard_pages', body.id, {
-          ...row,
+          ...old,
           name: body.name.trim().slice(0, 100),
         }),
       ];
@@ -225,9 +208,12 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
         return new Response(null, { status: 400 });
       }
       statements = [
-        DB.prepare(
-          "UPDATE budget_records SET row_json = json_set(row_json, '$.tombstone', 1) WHERE (table_name = 'dashboard_pages' AND record_key = ?) OR (table_name = 'dashboard' AND json_extract(row_json, '$.dashboard_page_id') = ?)",
-        ).bind(body.id, body.id),
+        store.statements.tombstone('dashboard_pages', body.id),
+        store.statements.tombstoneWhere(
+          'dashboard',
+          'dashboard_page_id',
+          body.id,
+        ),
       ];
       break;
     }
@@ -264,11 +250,7 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       if (typeof body.id !== 'string') {
         return new Response(null, { status: 400 });
       }
-      statements = [
-        DB.prepare(
-          "UPDATE budget_records SET row_json = json_set(row_json, '$.tombstone', 1) WHERE table_name = 'dashboard' AND record_key = ?",
-        ).bind(body.id),
-      ];
+      statements = [store.statements.tombstone('dashboard', body.id)];
       break;
     }
     case 'copy-widget': {
@@ -278,14 +260,8 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       ) {
         return new Response(null, { status: 400 });
       }
-      const old = await get('dashboard', body.id);
-      if (!old) return new Response(null, { status: 404 });
-      let row: Record<string, unknown>;
-      try {
-        row = JSON.parse(old.row_json);
-      } catch {
-        return new Response(null, { status: 500 });
-      }
+      const row = await get('dashboard', body.id);
+      if (!row) return new Response(null, { status: 404 });
       const { type, width, height, meta } = decodeWidget(row);
       const write = await widgetWrite(
         {
@@ -309,9 +285,11 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       }
       const pageId = body.id;
       statements = [
-        DB.prepare(
-          "UPDATE budget_records SET row_json = json_set(row_json, '$.tombstone', 1) WHERE table_name = 'dashboard' AND json_extract(row_json, '$.dashboard_page_id') = ?",
-        ).bind(pageId),
+        store.statements.tombstoneWhere(
+          'dashboard',
+          'dashboard_page_id',
+          pageId,
+        ),
         ...DEFAULT_DASHBOARD_STATE.map(widget =>
           put('dashboard', crypto.randomUUID(), {
             ...widget,
@@ -325,12 +303,7 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
       return new Response(null, { status: 400 });
   }
   if (!statements.length) return Response.json({ result });
-  statements.push(
-    DB.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget'",
-    ),
-  );
-  await DB.batch(statements);
+  await store.commit(statements);
   return Response.json(
     { result },
     { status: result && body.action === 'create-page' ? 201 : 200 },

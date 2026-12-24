@@ -1,20 +1,23 @@
 import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
+import { createBudgetRecordStore } from '#server/budget/budget-record-store';
 
 export const ALL: APIRoute = ownerRoute(async (context, DB) => {
+  const store = createBudgetRecordStore(DB);
   if (context.request.method === 'GET') {
-    const { results } = await DB.prepare(`
-      SELECT record_key AS id, json_extract(row_json, '$.value') AS value
-      FROM budget_records WHERE table_name = 'preferences'
-    `).all<{ id: string; value: string | null }>();
+    const entries = await store.list<{ value?: unknown }>('preferences', {
+      includeTombstoned: true,
+    });
     return Response.json(
       {
         budgetType: 'envelope',
         ...Object.fromEntries(
-          results
-            .filter(row => row.value !== null)
-            .map(({ id, value }) => [id, value]),
+          entries
+            .filter(
+              ({ value }) => value.value !== null && value.value !== undefined,
+            )
+            .map(({ id, value }) => [id, value.value]),
         ),
       },
       { headers: { 'Cache-Control': 'private, no-store' } },
@@ -41,18 +44,15 @@ export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   ) {
     return new Response(null, { status: 400 });
   }
-  await DB.batch([
-    value === null
-      ? DB.prepare(
-          "DELETE FROM budget_records WHERE table_name = 'preferences' AND record_key = ?",
-        ).bind(id)
-      : DB.prepare(`INSERT INTO budget_records (table_name, record_key, row_json)
-        VALUES ('preferences', ?1, json_object('id', ?1, 'value', ?2))
-        ON CONFLICT (table_name, record_key) DO UPDATE SET row_json = excluded.row_json
-        WHERE budget_records.row_json != excluded.row_json`).bind(id, value),
-    DB.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget' AND changes() > 0",
-    ),
-  ]);
+  if (value === null) {
+    await store.remove('preferences', id, { revision: 'if-changed' });
+  } else {
+    await store.write(
+      'preferences',
+      id,
+      { id, value },
+      { ifChanged: true, revision: 'if-changed' },
+    );
+  }
   return new Response(null, { status: 204 });
 });

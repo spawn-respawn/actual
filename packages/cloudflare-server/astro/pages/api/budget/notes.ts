@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 
 import { json, ownerRoute } from '#astro/owner-route';
+import { createBudgetRecordStore } from '#server/budget/budget-record-store';
 
 function validId(value: unknown): value is string {
   return (
@@ -13,15 +14,16 @@ export const ALL: APIRoute = ownerRoute(async (context, DB) => {
   if (request.method !== 'GET' && request.method !== 'PUT') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, PUT' } });
   }
+  const store = createBudgetRecordStore(DB);
   if (request.method === 'GET') {
     const id = url.searchParams.get('id');
     if (!validId(id)) return json({ error: 'invalid note id' }, 400);
-    const note = await DB.prepare(
-      "SELECT record_key AS id, json_extract(row_json, '$.note') AS note FROM budget_records WHERE table_name = 'notes' AND record_key = ?",
-    )
-      .bind(id)
-      .first<{ id: string; note: string }>();
-    return json({ note });
+    const entry = await store.read<{ note?: string | null }>('notes', id, {
+      includeTombstoned: true,
+    });
+    return json({
+      note: entry ? { id: entry.id, note: entry.value.note ?? null } : null,
+    });
   }
 
   const input: unknown = await request.json().catch(() => null);
@@ -40,15 +42,11 @@ export const ALL: APIRoute = ownerRoute(async (context, DB) => {
     );
   }
   const { id, note } = input;
-  await DB.batch([
-    DB.prepare(`
-      INSERT INTO budget_records (table_name, record_key, row_json)
-      VALUES ('notes', ?1, json_object('id', ?1, 'note', ?2))
-      ON CONFLICT (table_name, record_key) DO UPDATE SET row_json = json_set(budget_records.row_json, '$.note', ?2)
-    `).bind(id, note),
-    DB.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget'",
-    ),
-  ]);
+  await store.patch(
+    'notes',
+    id,
+    { note },
+    { create: { id, note }, revision: 'always' },
+  );
   return json({ note: { id, note } });
 });

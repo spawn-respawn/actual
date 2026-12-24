@@ -1,14 +1,13 @@
 import type { APIRoute } from 'astro';
 
 import { ownerRoute } from '#astro/owner-route';
+import { createBudgetRecordStore } from '#server/budget/budget-record-store';
 
 export const GET: APIRoute = ownerRoute(async (_context, DB) => {
-  const { results } = await DB.prepare(
-    "SELECT record_key AS id, row_json FROM budget_records WHERE table_name = 'transaction_filters' AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
-  ).all<{ id: string; row_json: string }>();
+  const store = createBudgetRecordStore(DB);
   try {
-    const data = results.map(({ id, row_json }) => {
-      const row = JSON.parse(row_json) as Record<string, unknown>;
+    const entries = await store.list('transaction_filters');
+    const data = entries.map(({ id, value: row }) => {
       let conditions: unknown = row.conditions ?? [];
       if (typeof conditions === 'string') conditions = JSON.parse(conditions);
       return {
@@ -28,6 +27,7 @@ export const GET: APIRoute = ownerRoute(async (_context, DB) => {
 });
 
 export const POST: APIRoute = ownerRoute(async (context, DB) => {
+  const store = createBudgetRecordStore(DB);
   const input: unknown = await context.request.json().catch(() => null);
   if (
     !input ||
@@ -50,17 +50,8 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
           ? value.id
           : null;
     if (!id) return new Response(null, { status: 400 });
-    const result = await DB.prepare(
-      "UPDATE budget_records SET row_json = json_set(row_json, '$.tombstone', 1) WHERE table_name = 'transaction_filters' AND record_key = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
-    )
-      .bind(id)
-      .run();
-    if (result.meta.changes) {
-      await DB.prepare(
-        "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget'",
-      ).run();
-    }
-    return new Response(null, { status: result.meta.changes ? 204 : 404 });
+    const removed = await store.tombstone('transaction_filters', id);
+    return new Response(null, { status: removed ? 204 : 404 });
   }
   if (
     (action !== 'create' && action !== 'update') ||
@@ -91,11 +82,7 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
         ? state.id
         : null;
   if (!id) return new Response(null, { status: 400 });
-  const exists = await DB.prepare(
-    "SELECT 1 AS found FROM budget_records WHERE table_name = 'transaction_filters' AND record_key = ? AND coalesce(json_extract(row_json, '$.tombstone'), 0) = 0",
-  )
-    .bind(id)
-    .first();
+  const exists = Boolean(await store.read('transaction_filters', id));
   if (action === 'update' && !exists) {
     return new Response(null, { status: 404 });
   }
@@ -106,13 +93,6 @@ export const POST: APIRoute = ownerRoute(async (context, DB) => {
     conditions_op: state.conditionsOp,
     tombstone: false,
   };
-  await DB.batch([
-    DB.prepare(
-      "INSERT OR REPLACE INTO budget_records (table_name, record_key, row_json) VALUES ('transaction_filters', ?, ?)",
-    ).bind(id, JSON.stringify(row)),
-    DB.prepare(
-      "UPDATE budget_revisions SET revision = revision + 1 WHERE id = 'hosted-budget'",
-    ),
-  ]);
+  await store.write('transaction_filters', id, row);
   return Response.json({ id }, { status: action === 'create' ? 201 : 200 });
 });
