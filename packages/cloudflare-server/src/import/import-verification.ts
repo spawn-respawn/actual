@@ -1,112 +1,6 @@
+import { coreTables, recordColumns } from '#server/budget/budget-schema';
 import { BudgetMutationError } from '#server/hosted-errors';
 
-type CoreTable = {
-  name: string;
-  staging: string;
-  destination: string;
-  columns: readonly string[];
-};
-
-const CORE_TABLES: readonly CoreTable[] = [
-  {
-    name: 'accounts',
-    staging: 'budget_import_accounts',
-    destination: 'budget_accounts',
-    columns: [
-      'id',
-      'name',
-      'account_id',
-      'balance_current',
-      'balance_available',
-      'balance_limit',
-      'mask',
-      'official_name',
-      'type',
-      'subtype',
-      'bank',
-      'sort_order',
-      'offbudget',
-      'closed',
-      'tombstone',
-      'account_sync_source',
-      'last_reconciled',
-      'last_sync',
-      'bank_sync_status',
-      'account_group_id',
-    ],
-  },
-  {
-    name: 'category-groups',
-    staging: 'budget_import_category_groups',
-    destination: 'budget_category_groups',
-    columns: ['id', 'name', 'is_income', 'sort_order', 'tombstone', 'hidden'],
-  },
-  {
-    name: 'categories',
-    staging: 'budget_import_categories',
-    destination: 'budget_categories',
-    columns: [
-      'id',
-      'name',
-      'is_income',
-      'category_group_id',
-      'sort_order',
-      'tombstone',
-      'hidden',
-      'goal_def',
-      'cleanup_def',
-      'template_settings',
-    ],
-  },
-  {
-    name: 'payees',
-    staging: 'budget_import_payees',
-    destination: 'budget_payees',
-    columns: [
-      'id',
-      'name',
-      'transfer_acct',
-      'favorite',
-      'learn_categories',
-      'tombstone',
-      'category',
-    ],
-  },
-  {
-    name: 'transactions',
-    staging: 'budget_import_transactions',
-    destination: 'budget_transactions',
-    columns: [
-      'id',
-      'account_id',
-      'payee_id',
-      'category_id',
-      'amount',
-      'description',
-      'notes',
-      'date',
-      'financial_id',
-      'type',
-      'location',
-      'error',
-      'imported_description',
-      'starting_balance_flag',
-      'transferred_id',
-      'sort_order',
-      'is_parent',
-      'is_child',
-      'tombstone',
-      'parent_id',
-      'cleared',
-      'pending',
-      'reconciled',
-      'schedule',
-      'raw_synced_data',
-    ],
-  },
-];
-
-const RECORD_COLUMNS = ['table_name', 'record_key', 'row_json'] as const;
 const PAGE_SIZE = 90;
 
 export async function validateImportedBudget(
@@ -292,7 +186,7 @@ async function hashBudget(
   importId: string | null,
 ): Promise<string> {
   const parts: string[] = [];
-  for (const table of CORE_TABLES) {
+  for (const table of coreTables) {
     const tableName = source === 'staging' ? table.staging : table.destination;
     const rows = await readPagedRows(
       database,
@@ -310,7 +204,7 @@ async function hashBudget(
     source === 'staging' ? 'import_id' : null,
     importId,
   );
-  parts.push(`additional-tables:${await hashRows(RECORD_COLUMNS, records)}`);
+  parts.push(`additional-tables:${await hashRows(recordColumns, records)}`);
   return sha256(parts.join('\n'));
 }
 
@@ -319,7 +213,7 @@ async function validateCoreRows(
   prefix: string,
   importId: string | null,
 ): Promise<void> {
-  for (const table of CORE_TABLES) {
+  for (const table of coreTables) {
     const tableName = prefix === '' ? table.destination : table.staging;
     const filter = importId === null ? '' : 'AND import_id = ?';
     await assertNoViolation(
@@ -482,7 +376,7 @@ async function readPagedRecordRows(
       parameters.push(lastTable, lastTable, lastKey);
     }
     const where = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
-    const statement = `SELECT ${RECORD_COLUMNS.join(', ')} FROM ${table} ${where}
+    const statement = `SELECT ${recordColumns.join(', ')} FROM ${table} ${where}
          ORDER BY table_name, record_key LIMIT ?`;
     const result = await database
       .prepare(statement)

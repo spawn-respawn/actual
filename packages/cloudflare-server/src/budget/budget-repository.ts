@@ -1,5 +1,10 @@
 import { Effect } from 'effect';
 
+import {
+  additionalBudgetTables as ADDITIONAL_BUDGET_TABLES,
+  coreTables,
+} from '#server/budget/budget-schema';
+import type { AdditionalBudgetTable } from '#server/budget/budget-schema';
 import { changeRegisterTransactions } from '#server/budget/register-transactions';
 import { applyRulesToAddedTransactions } from '#server/budget/rule-management';
 import { runD1Query, withD1Client } from '#server/effect-d1';
@@ -142,33 +147,6 @@ export type BudgetImportTable =
   | 'payees'
   | 'transactions'
   | AdditionalBudgetTable;
-
-export const ADDITIONAL_BUDGET_TABLES = [
-  'created_budgets',
-  'banks',
-  'account_groups',
-  'category_mapping',
-  'payee_mapping',
-  'payee_locations',
-  'pending_transactions',
-  'zero_budget_months',
-  'zero_budgets',
-  'reflect_budgets',
-  'notes',
-  'rules',
-  'schedules',
-  'schedules_next_date',
-  'schedules_json_paths',
-  'preferences',
-  'transaction_filters',
-  'custom_reports',
-  'dashboard_pages',
-  'dashboard',
-  'cleanup_groups',
-  'tags',
-] as const;
-
-export type AdditionalBudgetTable = (typeof ADDITIONAL_BUDGET_TABLES)[number];
 
 export type BudgetRecord = Record<string, unknown>;
 
@@ -1182,44 +1160,19 @@ export class D1BudgetRepository {
   }
 }
 
-const ACCOUNT_INSERT_SELECT = `INSERT OR REPLACE INTO budget_accounts
-  (id, name, account_id, balance_current, balance_available, balance_limit,
-   mask, official_name, type, subtype, bank, sort_order, offbudget, closed,
-   tombstone, account_sync_source, last_reconciled, last_sync, bank_sync_status,
-   account_group_id)
-  SELECT id, name, account_id, balance_current, balance_available, balance_limit,
-    mask, official_name, type, subtype, bank, sort_order, offbudget, closed,
-    tombstone, account_sync_source, last_reconciled, last_sync, bank_sync_status,
-    account_group_id
-  FROM budget_import_accounts WHERE import_id = ?`;
+function coreInsertSelect(table: (typeof coreTables)[number]['name']) {
+  const schema = coreTables.find(candidate => candidate.name === table);
+  if (!schema) throw new Error(`Unknown core table: ${table}`);
+  const columns = schema.columns.join(', ');
+  return `INSERT OR REPLACE INTO ${schema.destination} (${columns})
+  SELECT ${columns} FROM ${schema.staging} WHERE import_id = ?`;
+}
 
-const CATEGORY_GROUP_INSERT_SELECT = `INSERT OR REPLACE INTO budget_category_groups
-  (id, name, is_income, sort_order, tombstone, hidden)
-  SELECT id, name, is_income, sort_order, tombstone, hidden
-  FROM budget_import_category_groups WHERE import_id = ?`;
-
-const CATEGORY_INSERT_SELECT = `INSERT OR REPLACE INTO budget_categories
-  (id, name, is_income, category_group_id, sort_order, tombstone, hidden,
-   goal_def, cleanup_def, template_settings)
-  SELECT id, name, is_income, category_group_id, sort_order, tombstone, hidden,
-    goal_def, cleanup_def, template_settings
-  FROM budget_import_categories WHERE import_id = ?`;
-
-const PAYEE_INSERT_SELECT = `INSERT OR REPLACE INTO budget_payees
-  (id, name, transfer_acct, favorite, learn_categories, tombstone, category)
-  SELECT id, name, transfer_acct, favorite, learn_categories, tombstone, category
-  FROM budget_import_payees WHERE import_id = ?`;
-
-const TRANSACTION_INSERT_SELECT = `INSERT OR REPLACE INTO budget_transactions
-  (id, account_id, payee_id, category_id, amount, description, notes, date,
-   financial_id, type, location, error, imported_description,
-   starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
-   tombstone, parent_id, cleared, pending, reconciled, schedule, raw_synced_data)
-  SELECT id, account_id, payee_id, category_id, amount, description, notes, date,
-    financial_id, type, location, error, imported_description,
-    starting_balance_flag, transferred_id, sort_order, is_parent, is_child,
-    tombstone, parent_id, cleared, pending, reconciled, schedule, raw_synced_data
-  FROM budget_import_transactions WHERE import_id = ?`;
+const ACCOUNT_INSERT_SELECT = coreInsertSelect('accounts');
+const CATEGORY_GROUP_INSERT_SELECT = coreInsertSelect('category-groups');
+const CATEGORY_INSERT_SELECT = coreInsertSelect('categories');
+const PAYEE_INSERT_SELECT = coreInsertSelect('payees');
+const TRANSACTION_INSERT_SELECT = coreInsertSelect('transactions');
 
 async function countTableRows(
   database: D1Database,

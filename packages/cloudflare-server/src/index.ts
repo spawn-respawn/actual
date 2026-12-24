@@ -8,10 +8,7 @@ import {
   jsonError,
 } from '#server/auth/hosted-auth';
 import { handleSecretsRequest } from '#server/auth/secrets-api';
-import {
-  ADDITIONAL_BUDGET_TABLES,
-  D1BudgetRepository,
-} from '#server/budget/budget-repository';
+import { D1BudgetRepository } from '#server/budget/budget-repository';
 import type {
   BudgetEntityChanges,
   BudgetImportTable,
@@ -19,6 +16,7 @@ import type {
   TransactionChanges,
   TransactionPatch,
 } from '#server/budget/budget-repository';
+import { additionalBudgetTables as ADDITIONAL_BUDGET_TABLES } from '#server/budget/budget-schema';
 import { catchUpSchedules } from '#server/budget/schedule-post';
 import { D1Repository } from '#server/d1-repository';
 import { runD1Query } from '#server/effect-d1';

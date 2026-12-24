@@ -4,10 +4,9 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import {
-  coreTableColumns,
-  destinationBudgetHash,
-} from './lib/content-hash.mjs';
+import { coreTableColumns } from '#server/budget/budget-schema';
+
+import { destinationBudgetHash } from './lib/content-hash.mjs';
 
 const execFileAsync = promisify(execFile);
 const packageDirectory = new URL('..', import.meta.url).pathname;

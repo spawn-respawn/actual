@@ -8,9 +8,11 @@ import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 
 import {
+  additionalBudgetTables as additionalTables,
   coreTableColumns,
-  destinationBudgetHash,
-} from './lib/content-hash.mjs';
+} from '#server/budget/budget-schema';
+
+import { destinationBudgetHash } from './lib/content-hash.mjs';
 
 const execFileAsync = promisify(execFile);
 const args = process.argv.slice(2).filter(arg => arg !== '--');
@@ -49,30 +51,6 @@ const requiredTables = [
   'categories',
   'payees',
   'transactions',
-];
-const additionalTables = [
-  'created_budgets',
-  'banks',
-  'account_groups',
-  'category_mapping',
-  'payee_mapping',
-  'payee_locations',
-  'pending_transactions',
-  'zero_budget_months',
-  'zero_budgets',
-  'reflect_budgets',
-  'notes',
-  'rules',
-  'schedules',
-  'schedules_next_date',
-  'schedules_json_paths',
-  'preferences',
-  'transaction_filters',
-  'custom_reports',
-  'dashboard_pages',
-  'dashboard',
-  'cleanup_groups',
-  'tags',
 ];
 const availableTables = new Set(
   source

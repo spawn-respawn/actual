@@ -3,6 +3,8 @@ import { writeFile } from 'node:fs/promises';
 
 import Database from 'better-sqlite3';
 
+import { additionalBudgetTables as additionalTables } from '#server/budget/budget-schema';
+
 import {
   recordsFromSourceTables,
   sourceBudgetHash,
@@ -48,30 +50,6 @@ const mappedPayees = new Map(
         .map(({ id, targetId }) => [id, targetId])
     : [],
 );
-const additionalTables = [
-  'created_budgets',
-  'banks',
-  'account_groups',
-  'category_mapping',
-  'payee_mapping',
-  'payee_locations',
-  'pending_transactions',
-  'zero_budget_months',
-  'zero_budgets',
-  'reflect_budgets',
-  'notes',
-  'rules',
-  'schedules',
-  'schedules_next_date',
-  'schedules_json_paths',
-  'preferences',
-  'transaction_filters',
-  'custom_reports',
-  'dashboard_pages',
-  'dashboard',
-  'cleanup_groups',
-  'tags',
-];
 const accountRows = input.prepare('SELECT * FROM accounts').all();
 const categoryGroupRows = input.prepare('SELECT * FROM category_groups').all();
 const categoryRows = input.prepare('SELECT * FROM categories').all();

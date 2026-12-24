@@ -1,16 +1,6 @@
 import { Schema } from 'effect';
 
-export const replicaTables = [
-  'budget_accounts',
-  'budget_category_groups',
-  'budget_categories',
-  'budget_payees',
-  'budget_transactions',
-  'budget_records',
-] as const;
-
-export const replicaRowLimit = 100_000;
-export const replicaByteLimit = 24 * 1024 * 1024;
+import { replicaRowLimit, replicaTables } from '#server/budget/budget-schema';
 
 const Column = Schema.Struct({
   name: Schema.String.pipe(Schema.pattern(/^[a-z][a-z0-9_]*$/)),
