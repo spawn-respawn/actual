@@ -3,11 +3,11 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import type { Env as WorkerEnv } from '../src/index';
 import {
   clearCorsProxyCacheForTests,
   handleCorsProxyRequest,
-} from '../src/cors-proxy';
-import type { Env as WorkerEnv } from '../src/index';
+} from '../src/ops/cors-proxy';
 
 const workerEnv = env as unknown as WorkerEnv;
 const allowlistUrl =

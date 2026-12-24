@@ -1,5 +1,5 @@
 ---
-import type { readBudgetCategories } from '#server/budget-categories';
+import type { readBudgetCategories } from '#server/budget/budget-categories';
 
 interface Props {
   groups: Awaited<ReturnType<typeof readBudgetCategories>>;

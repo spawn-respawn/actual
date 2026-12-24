@@ -23,7 +23,7 @@
         "@jlongster/sql.js"
       ]
     },
-    "packages/ci-actions": {
+    "tools/ci-actions": {
       "entry": ["bin/*.ts"],
       "ignoreBinaries": ["bin/tsx"],
       "ignoreDependencies": ["extensionless"]

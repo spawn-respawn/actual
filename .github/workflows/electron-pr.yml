@@ -15,9 +15,9 @@ on:
       - 'package-lock.json'
       - '.github/workflows/electron-pr.yml'
       - '!packages/api/**' # API changes don't affect Electron
-      - '!packages/ci-actions/**' # CI actions changes don't affect Electron
+      - '!tools/ci-actions/**' # CI actions changes don't affect Electron
       - '!packages/docs/**' # Docs changes don't affect Electron
-      - '!packages/eslint-plugin-actual/**' # Eslint plugin changes don't affect Electron
+      - '!tools/eslint-plugin-actual/**' # ESLint
 
 permissions:
   contents: read

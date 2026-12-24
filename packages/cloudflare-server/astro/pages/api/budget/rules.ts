@@ -16,7 +16,7 @@ import {
   runRules,
   updateRule,
   validateRule,
-} from '#server/rule-management';
+} from '#server/budget/rule-management';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, {

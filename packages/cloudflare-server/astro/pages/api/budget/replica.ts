@@ -8,7 +8,7 @@ import {
   replicaByteLimit,
   replicaRowLimit,
   replicaTables,
-} from '#server/replica-format';
+} from '#server/files/replica-format';
 
 const isRevision = Schema.is(
   Schema.Struct({ revision: Schema.NonNegativeInt }),

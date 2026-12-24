@@ -1,5 +1,5 @@
 ---
-import type { readLedger } from '../src/ledger';
+import type { readLedger } from '../src/budget/ledger';
 
 interface Props {
   entries: Awaited<ReturnType<typeof readLedger>>['entries'];

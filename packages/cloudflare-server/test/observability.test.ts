@@ -11,7 +11,7 @@ import {
   resetRuntimeMetricsForTests,
   routeMetricKey,
   runtimeMetrics,
-} from '../src/observability';
+} from '../src/ops/observability';
 
 beforeEach(() => {
   resetRuntimeMetricsForTests();

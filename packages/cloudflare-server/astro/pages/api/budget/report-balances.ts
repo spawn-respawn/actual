@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { parseLedgerDate } from '#server/ledger-transfers';
+import { parseLedgerDate } from '#server/budget/ledger-transfers';
 
 export const GET: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;

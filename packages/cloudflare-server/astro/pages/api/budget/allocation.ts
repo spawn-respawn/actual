@@ -9,7 +9,7 @@ import {
 import {
   parseAllocationEdit,
   setBudgetAllocation,
-} from '#server/budget-allocation';
+} from '#server/budget/budget-allocation';
 
 function json(body: unknown, status: number) {
   return Response.json(body, {

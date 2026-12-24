@@ -6,7 +6,7 @@ import {
   changeBudgetCategory,
   parseCategoryChange,
   readBudgetCategories,
-} from '#server/budget-categories';
+} from '#server/budget/budget-categories';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, {

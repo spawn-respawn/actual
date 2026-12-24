@@ -4,8 +4,8 @@ import { env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Env as WorkerEnv } from '../src/index';
-import { runOperationalCleanup } from '../src/maintenance';
-import { enforceRateLimit } from '../src/rate-limit';
+import { runOperationalCleanup } from '../src/ops/maintenance';
+import { enforceRateLimit } from '../src/ops/rate-limit';
 
 const workerEnv = env as unknown as WorkerEnv;
 

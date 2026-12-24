@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadRuntimeConfig } from '../src/config';
-import { applySecurityHeaders } from '../src/security-headers';
+import { loadRuntimeConfig } from '../src/ops/config';
+import { applySecurityHeaders } from '../src/ops/security-headers';
 
 describe('loadRuntimeConfig', () => {
   it('defaults to development only when the environment binding is absent', () => {

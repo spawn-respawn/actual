@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { createLedgerAccount } from '#server/ledger';
+import { createLedgerAccount } from '#server/budget/ledger';
 
 function json(body: { id: string } | { error: string }, status: number) {
   return Response.json(body, {

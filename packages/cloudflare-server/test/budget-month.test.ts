@@ -3,39 +3,42 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { applyBudgetAction } from '../src/budget-actions';
-import { readBudgetActivity } from '../src/budget-activity';
+import { applyBudgetAction } from '../src/budget/budget-actions';
+import { readBudgetActivity } from '../src/budget/budget-activity';
 import {
   parseAllocationEdit,
   setBudgetAllocation,
-} from '../src/budget-allocation';
+} from '../src/budget/budget-allocation';
 import {
   changeBudgetCategory,
   parseCategoryChange,
   readBudgetCategories,
-} from '../src/budget-categories';
-import { parseBudgetMonth, readBudgetMonth } from '../src/budget-month';
-import { moveBudgetMoney, parseBudgetMove } from '../src/budget-move';
-import { readLedger } from '../src/ledger';
+} from '../src/budget/budget-categories';
+import { parseBudgetMonth, readBudgetMonth } from '../src/budget/budget-month';
+import { moveBudgetMoney, parseBudgetMove } from '../src/budget/budget-move';
+import { readLedger } from '../src/budget/ledger';
 import {
   importLedgerStatement,
   readUndoableStatement,
   undoLedgerStatement,
-} from '../src/ledger-import';
+} from '../src/budget/ledger-import';
 import {
   readReconciliation,
   reconcileLedgerAccount,
-} from '../src/ledger-reconciliation';
-import { readLedgerSplit, updateLedgerSplit } from '../src/ledger-splits';
+} from '../src/budget/ledger-reconciliation';
+import {
+  readLedgerSplit,
+  updateLedgerSplit,
+} from '../src/budget/ledger-splits';
 import {
   createLedgerTransfer,
   readLedgerTransfer,
   updateLedgerTransfer,
-} from '../src/ledger-transfers';
-import { readLedgerUndo, undoLedgerChange } from '../src/ledger-undo';
-import { importRegisterStatement } from '../src/register-statement';
-import { changeRegisterTransactions } from '../src/register-transactions';
-import { changeTags, listTags } from '../src/tag-management';
+} from '../src/budget/ledger-transfers';
+import { readLedgerUndo, undoLedgerChange } from '../src/budget/ledger-undo';
+import { importRegisterStatement } from '../src/budget/register-statement';
+import { changeRegisterTransactions } from '../src/budget/register-transactions';
+import { changeTags, listTags } from '../src/budget/tag-management';
 
 // The pool provides DB and the test migration data through runtime bindings.
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {

@@ -3,7 +3,7 @@ import { Either, Schema } from 'effect';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { readSyncNote, syncNote } from '#server/sync-note';
+import { readSyncNote, syncNote } from '#server/sync/sync-note';
 
 const NoteId = Schema.String.pipe(
   Schema.maxLength(256),
@@ -38,8 +38,9 @@ export const ALL: APIRoute = async context => {
       const operation = decodeOperation(
         await context.request.json().catch(() => null),
       );
-      if (Either.isLeft(operation))
-        {return new Response(null, { headers, status: 400 });}
+      if (Either.isLeft(operation)) {
+        return new Response(null, { headers, status: 400 });
+      }
       const result = await syncNote(DB, operation.right);
       return Response.json(result, {
         headers,

@@ -3,7 +3,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { D1BudgetRepository } from '../src/budget-repository';
+import { D1BudgetRepository } from '../src/budget/budget-repository';
 import type { Env as WorkerEnv } from '../src/index';
 
 const workerEnv = env as unknown as WorkerEnv;

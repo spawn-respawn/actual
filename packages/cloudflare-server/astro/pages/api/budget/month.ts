@@ -6,7 +6,7 @@ import {
   ownerDigest,
   sessionCookie,
 } from '#astro/owner-session';
-import { parseBudgetMonth, readBudgetMonth } from '#server/budget-month';
+import { parseBudgetMonth, readBudgetMonth } from '#server/budget/budget-month';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, {

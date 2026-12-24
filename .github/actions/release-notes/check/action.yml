@@ -17,4 +17,4 @@ runs:
       env:
         BASE_REF: ${{ github.event.pull_request.base.ref }}
       shell: bash
-      run: node packages/ci-actions/bin/release-notes-check.mjs
+      run: node tools/ci-actions/bin/release-notes-check.mjs

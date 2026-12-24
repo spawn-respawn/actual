@@ -2,7 +2,10 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { listAccounts, readAccountProperties } from '#server/account-queries';
+import {
+  listAccounts,
+  readAccountProperties,
+} from '#server/budget/account-queries';
 import { runD1Query } from '#server/effect-d1';
 
 function json(body: Record<string, unknown>, status = 200) {

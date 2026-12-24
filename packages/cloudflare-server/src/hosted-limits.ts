@@ -1,4 +1,4 @@
-import { HostedPayloadTooLarge } from './hosted-errors';
+import { HostedPayloadTooLarge } from '#server/hosted-errors';
 
 // Documented D1 limits. Keep these in one place so API validation matches the
 // database failure boundary instead of surfacing opaque D1 errors.

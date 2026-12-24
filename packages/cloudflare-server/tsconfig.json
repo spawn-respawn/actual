@@ -25,5 +25,10 @@
     ]
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "vite.config.ts"],
-  "exclude": ["node_modules", "build", "coverage"]
+  "exclude": ["node_modules", "build", "coverage"],
+  "references": [
+    {
+      "path": "../crdt"
+    }
+  ]
 }

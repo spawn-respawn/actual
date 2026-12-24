@@ -3,9 +3,9 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { Either, Schema } from 'effect';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { TransactionReadSpec } from '../src/transaction-read-spec';
-import type { TransactionPredicate } from '../src/transaction-read-spec';
-import { readTransactions } from '../src/transaction-reads';
+import { TransactionReadSpec } from '../src/budget/transaction-read-spec';
+import type { TransactionPredicate } from '../src/budget/transaction-read-spec';
+import { readTransactions } from '../src/budget/transaction-reads';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
   DB: D1Database;

@@ -1,6 +1,6 @@
 import type { APIContext } from 'astro';
 
-import { MIN_OWNER_TOKEN_LENGTH } from '#server/config';
+import { MIN_OWNER_TOKEN_LENGTH } from '#server/ops/config';
 
 import type { bindings } from './bindings';
 

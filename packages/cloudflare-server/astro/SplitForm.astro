@@ -1,5 +1,5 @@
 ---
-import type { readLedgerSplit } from '#server/ledger-splits';
+import type { readLedgerSplit } from '#server/budget/ledger-splits';
 
 interface Props {
   split: NonNullable<Awaited<ReturnType<typeof readLedgerSplit>>>;

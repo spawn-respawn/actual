@@ -10,10 +10,10 @@
     "#server/*": "./src/*.ts"
   },
   "exports": {
-    "./account-queries": "./src/account-queries.ts",
-    "./budget-month-schema": "./src/budget-month-schema.ts",
-    "./replica-format": "./src/replica-format.ts",
-    "./transaction-read-spec": "./src/transaction-read-spec.ts"
+    "./account-queries": "./src/budget/account-queries.ts",
+    "./budget-month-schema": "./src/budget/budget-month-schema.ts",
+    "./replica-format": "./src/files/replica-format.ts",
+    "./transaction-read-spec": "./src/budget/transaction-read-spec.ts"
   },
   "scripts": {
     "build": "vite build --mode production",

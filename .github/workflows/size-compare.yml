@@ -21,9 +21,9 @@ on:
       - 'package-lock.json'
       - '.github/workflows/size-compare.yml'
       - '!packages/sync-server/**' # Sync server changes don't affect the size of the web/api
-      - '!packages/ci-actions/**' # CI actions changes don't affect the size of the web/api
+      - '!tools/ci-actions/**' # CI actions
       - '!packages/docs/**' # Docs changes don't affect the size of the web/api
-      - '!packages/eslint-plugin-actual/**' # Eslint plugin changes don't affect the size of the web/api
+      - '!tools/eslint-plugin-actual/**' # ESLint
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -61,7 +61,7 @@ jobs:
         with:
           script: |
             const { resolveBuildRun } = await import(
-              `${process.env.GITHUB_WORKSPACE}/packages/ci-actions/src/build-runs/resolve.mjs`
+              `${process.env.GITHUB_WORKSPACE}/tools/ci-actions/src/build-runs/resolve.mjs`
             );
             const baseRef = process.env.BASE_REF;
             const baseSha = process.env.BASE_SHA;
@@ -167,7 +167,7 @@ jobs:
           done
       - name: Generate combined bundle stats comment
         run: |
-          node packages/ci-actions/bin/bundle-stats-comment.mjs \
+          node tools/ci-actions/bin/bundle-stats-comment.mjs \
             --base desktop-client=./base/web-stats.json \
             --base loot-core=./base/loot-core-stats.json \
             --base api=./base/api-stats.json \
@@ -186,7 +186,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          node packages/ci-actions/bin/update-bundle-stats-comment.mjs \
+          node tools/ci-actions/bin/update-bundle-stats-comment.mjs \
             --comment-file bundle-stats-comment.md \
             --identifier combined \
             --target pr-body

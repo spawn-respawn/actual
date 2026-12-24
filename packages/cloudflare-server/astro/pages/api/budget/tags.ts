@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { changeTags, listTags } from '#server/tag-management';
+import { changeTags, listTags } from '#server/budget/tag-management';
 
 export const ALL: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;

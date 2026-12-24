@@ -10,8 +10,8 @@ import {
   parseActivityPage,
   readBudgetActivity,
   validActivityCategory,
-} from '#server/budget-activity';
-import { parseBudgetMonth } from '#server/budget-month';
+} from '#server/budget/budget-activity';
+import { parseBudgetMonth } from '#server/budget/budget-month';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, {

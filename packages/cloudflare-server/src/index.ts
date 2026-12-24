@@ -1,35 +1,36 @@
 import { Schema } from 'effect';
 
-import { handleAdminRequest } from './admin-api';
-import { handleAccountRequest } from './auth';
+import { handleAdminRequest } from '#server/auth/admin-api';
+import { handleAccountRequest } from '#server/auth/auth';
+import {
+  authenticateHostedRequest,
+  canAccessHostedBudget,
+  jsonError,
+} from '#server/auth/hosted-auth';
 import {
   ADDITIONAL_BUDGET_TABLES,
   D1BudgetRepository,
-} from './budget-repository';
+} from '#server/budget/budget-repository';
 import type {
   BudgetEntityChanges,
   BudgetImportTable,
   BudgetSnapshot,
   TransactionChanges,
   TransactionPatch,
-} from './budget-repository';
-import { loadRuntimeConfig, RuntimeConfigError } from './config';
-import { handleCorsProxyRequest } from './cors-proxy';
-import { D1Repository } from './d1-repository';
-import { runD1Query } from './effect-d1';
-import { handleFilesRequest } from './files-api';
-import {
-  authenticateHostedRequest,
-  canAccessHostedBudget,
-  jsonError,
-} from './hosted-auth';
+} from '#server/budget/budget-repository';
+import { catchUpSchedules } from '#server/budget/schedule-post';
+import { D1Repository } from '#server/d1-repository';
+import { runD1Query } from '#server/effect-d1';
+import { handleFilesRequest } from '#server/files/files-api';
 import {
   HostedPayloadTooLarge,
   InvalidHostedRequest,
   RevisionConflict,
-} from './hosted-errors';
-import { JsonObject } from './hosted-schema';
-import { runOperationalCleanup } from './maintenance';
+} from '#server/hosted-errors';
+import { JsonObject } from '#server/hosted-schema';
+import { loadRuntimeConfig, RuntimeConfigError } from '#server/ops/config';
+import { handleCorsProxyRequest } from '#server/ops/cors-proxy';
+import { runOperationalCleanup } from '#server/ops/maintenance';
 import {
   BUILD_INFO,
   logFailure,
@@ -39,11 +40,10 @@ import {
   requestIdFor,
   routeMetricKey,
   runtimeMetrics,
-} from './observability';
-import { enforceRateLimit } from './rate-limit';
-import { catchUpSchedules } from './schedule-post';
-import { applySecurityHeaders } from './security-headers';
-import { handleSyncProtocol } from './sync-api';
+} from '#server/ops/observability';
+import { enforceRateLimit } from '#server/ops/rate-limit';
+import { applySecurityHeaders } from '#server/ops/security-headers';
+import { handleSyncProtocol } from '#server/sync/sync-api';
 
 const CLOUDFLARE_HEALTH_HEADER = 'X-Actual-Cloudflare';
 const isRequestObject = Schema.is(JsonObject);
@@ -55,8 +55,8 @@ const isSnapshotKey = Schema.is(
   ),
 );
 
-export { SyncGroup } from './sync-group';
-export { D1BudgetRepository } from './budget-repository';
+export { SyncGroup } from '#server/sync/sync-group';
+export { D1BudgetRepository } from '#server/budget/budget-repository';
 export type {
   BudgetAccountImport,
   BudgetCategoryGroupImport,
@@ -71,7 +71,7 @@ export type {
   TransactionUpdate,
   TransactionPatch,
   TransactionChanges,
-} from './budget-repository';
+} from '#server/budget/budget-repository';
 
 export type Env = {
   DB: D1Database;

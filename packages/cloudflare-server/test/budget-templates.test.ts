@@ -3,13 +3,13 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { readBudgetMonth } from '../src/budget-month';
+import { readBudgetMonth } from '../src/budget/budget-month';
 import {
   applyFundingTemplates,
   checkBudgetTemplates,
   dryRunCategoryTemplate,
   runCleanupRules,
-} from '../src/budget-templates';
+} from '../src/budget/budget-templates';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
   DB: D1Database;

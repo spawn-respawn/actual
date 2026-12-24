@@ -3,8 +3,8 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { hashSessionToken } from '../src/auth/hosted-auth';
 import { D1Repository } from '../src/d1-repository';
-import { hashSessionToken } from '../src/hosted-auth';
 import type { Env as WorkerEnv } from '../src/index';
 
 const workerEnv = env as unknown as WorkerEnv;

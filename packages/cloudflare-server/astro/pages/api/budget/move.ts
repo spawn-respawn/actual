@@ -6,7 +6,7 @@ import {
   ownerDigest,
   sessionCookie,
 } from '#astro/owner-session';
-import { moveBudgetMoney, parseBudgetMove } from '#server/budget-move';
+import { moveBudgetMoney, parseBudgetMove } from '#server/budget/budget-move';
 
 function json(body: unknown, status: number) {
   return Response.json(body, {

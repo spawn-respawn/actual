@@ -17,7 +17,7 @@ import {
   runRules,
   updateRule,
   validateRule,
-} from '../src/rule-management';
+} from '../src/budget/rule-management';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
   DB: D1Database;

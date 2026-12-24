@@ -6,13 +6,13 @@ import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
 import {
   AutomationId,
   CategoryAutomation,
-} from '#server/budget-automation-schema';
+} from '#server/budget/budget-automation-schema';
 import {
   createAutomationCleanupGroup,
   getCategoryAutomation,
   importCategoryAutomation,
   saveCategoryAutomations,
-} from '#server/budget-automations';
+} from '#server/budget/budget-automations';
 
 const isId = Schema.is(AutomationId);
 const Request = Schema.Union(
@@ -46,8 +46,9 @@ function json(body: Record<string, unknown>, status = 200) {
 
 export const ALL: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
-  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings))
-    {return new Response(null, { status: 503 });}
+  if (!DB || !SINGLE_USER_TOKEN || !ownerConfigured(bindings)) {
+    return new Response(null, { status: 503 });
+  }
   const status = await authorizeOwner(context, SINGLE_USER_TOKEN);
   if (status !== 200) return new Response(null, { status });
   if (context.request.method === 'GET') {
@@ -56,10 +57,12 @@ export const ALL: APIRoute = async context => {
     const data = await getCategoryAutomation(DB, id);
     return data ? json({ data }) : json({ error: 'Category not found' }, 404);
   }
-  if (context.request.method !== 'POST')
-    {return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });}
-  if (Number(context.request.headers.get('content-length')) > 512_000)
-    {return new Response(null, { status: 413 });}
+  if (context.request.method !== 'POST') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });
+  }
+  if (Number(context.request.headers.get('content-length')) > 512_000) {
+    return new Response(null, { status: 413 });
+  }
   const text = await context.request.text();
   if (text.length > 512_000) return new Response(null, { status: 413 });
   let input: unknown;
@@ -69,8 +72,9 @@ export const ALL: APIRoute = async context => {
     return json({ error: 'Invalid automation JSON' }, 400);
   }
   const request = decode(input);
-  if (Either.isLeft(request))
-    {return json({ error: 'Invalid automation definition' }, 400);}
+  if (Either.isLeft(request)) {
+    return json({ error: 'Invalid automation definition' }, 400);
+  }
   const value = request.right;
   if (value.action === 'save') {
     return (await saveCategoryAutomations(DB, value.entries))

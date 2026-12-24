@@ -31,4 +31,4 @@ runs:
         RELEASE_BRANCH: ${{ inputs.release-branch }}
         NOTES_BRANCH: ${{ inputs.notes-branch }}
         VERSION: ${{ inputs.version }}
-      run: node packages/ci-actions/bin/release-notes-generate.mjs
+      run: node tools/ci-actions/bin/release-notes-generate.mjs

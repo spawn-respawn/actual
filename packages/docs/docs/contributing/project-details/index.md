@@ -92,7 +92,7 @@ Service for handling plugins/extensions.
 
 - **Purpose**: Manages plugin functionality and extensions
 
-### 9. eslint-plugin-actual (`packages/eslint-plugin-actual/`)
+### 9. eslint-plugin-actual (`tools/eslint-plugin-actual/`)
 
 Custom ESLint rules specific to Actual.
 

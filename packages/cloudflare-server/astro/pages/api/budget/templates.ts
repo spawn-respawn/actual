@@ -6,13 +6,13 @@ import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
 import {
   AutomationId,
   FundingTemplates,
-} from '#server/budget-automation-schema';
+} from '#server/budget/budget-automation-schema';
 import {
   applyFundingTemplates,
   checkBudgetTemplates,
   dryRunCategoryTemplate,
   runCleanupRules,
-} from '#server/budget-templates';
+} from '#server/budget/budget-templates';
 
 const Month = Schema.String.pipe(Schema.pattern(/^\d{4}-(0[1-9]|1[0-2])$/));
 const Request = Schema.Union(

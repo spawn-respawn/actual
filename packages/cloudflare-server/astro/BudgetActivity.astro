@@ -1,5 +1,5 @@
 ---
-import type { readBudgetActivity } from '#server/budget-activity';
+import type { readBudgetActivity } from '#server/budget/budget-activity';
 
 interface Props {
   activity: Awaited<ReturnType<typeof readBudgetActivity>>;

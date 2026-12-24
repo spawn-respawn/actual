@@ -2,7 +2,10 @@
 import { applyD1Migrations, env } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { listAccounts, readAccountProperties } from '../src/account-queries';
+import {
+  listAccounts,
+  readAccountProperties,
+} from '../src/budget/account-queries';
 import { runD1Query } from '../src/effect-d1';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {

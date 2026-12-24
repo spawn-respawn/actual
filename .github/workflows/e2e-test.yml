@@ -9,9 +9,9 @@ on:
       - '.github/workflows/e2e-test.yml'
       - '!packages/sync-server/**' # Sync server changes don't affect E2E tests
       - '!packages/api/**' # API changes don't affect E2E tests
-      - '!packages/ci-actions/**' # CI actions changes don't affect E2E tests
+      - '!tools/ci-actions/**' # CI actions changes don't affect E2E tests
       - '!packages/docs/**' # Docs changes don't affect E2E tests
-      - '!packages/eslint-plugin-actual/**' # Eslint plugin changes don't affect E2E tests
+      - '!tools/eslint-plugin-actual/**' # ESLint
   merge_group:
 
 env:

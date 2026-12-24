@@ -1,15 +1,18 @@
 import { Effect, Schema } from 'effect';
 import { describe, expect, it } from 'vitest';
 
-import { parseAllocationEdit } from '../src/budget-allocation';
+import { parseAllocationEdit } from '../src/budget/budget-allocation';
 import {
   budgetMoveAmount,
   maxBudgetAmount,
   projectMonth,
-} from '../src/budget-domain';
-import { BudgetMonthStore, projectBudgetMonths } from '../src/budget-month';
-import { BudgetMonthSchema } from '../src/budget-month-schema';
-import { parseBudgetMove } from '../src/budget-move';
+} from '../src/budget/budget-domain';
+import {
+  BudgetMonthStore,
+  projectBudgetMonths,
+} from '../src/budget/budget-month';
+import { BudgetMonthSchema } from '../src/budget/budget-month-schema';
+import { parseBudgetMove } from '../src/budget/budget-move';
 
 const data = {
   mode: 'envelope',

@@ -3,12 +3,12 @@ import { applyD1Migrations, env } from 'cloudflare:test';
 import { Schema } from 'effect';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { CategoryAutomation } from '../src/budget-automation-schema';
+import { CategoryAutomation } from '../src/budget/budget-automation-schema';
 import {
   getCategoryAutomation,
   importCategoryAutomation,
   saveCategoryAutomations,
-} from '../src/budget-automations';
+} from '../src/budget/budget-automations';
 
 const { DB, BUDGET_TEST_MIGRATIONS } = env as typeof env & {
   DB: D1Database;
@@ -74,8 +74,9 @@ describe('structured hosted budget automations', () => {
     await note('travel', text);
     const imported = await importCategoryAutomation(DB, 'travel');
     expect(imported.status).toBe('imported');
-    if (imported.status !== 'imported')
-      {throw new Error('Expected an imported category');}
+    if (imported.status !== 'imported') {
+      throw new Error('Expected an imported category');
+    }
     expect(imported.data).toMatchObject({
       templates: [
         { type: 'goal', amount: 600, description: 'Trip savings' },

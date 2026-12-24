@@ -5,8 +5,8 @@ import { registerSW } from 'virtual:pwa-register';
 // oxlint-disable-next-line typescript-paths/absolute-parent-import
 import packageJson from '../package.json';
 
-import { createAstroBudgetConnection } from './astro-budget-connection';
-import { isAstroBudget } from './astro-budget-mode';
+import { createAstroBudgetConnection } from './astro/astro-budget-connection';
+import { isAstroBudget } from './astro/astro-budget-mode';
 import { syncMutation } from './cloudflare-import';
 import SharedBrowserServerWorker from './shared-browser-server.ts?sharedworker';
 

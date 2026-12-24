@@ -168,7 +168,7 @@ CRDT (Conflict-free Replicated Data Type) implementation for data synchronizatio
 
 Service for handling plugins/extensions.
 
-#### 9. **eslint-plugin-actual** (`packages/eslint-plugin-actual/`)
+#### 9. **eslint-plugin-actual** (`tools/eslint-plugin-actual/`)
 
 Custom ESLint rules specific to Actual.
 

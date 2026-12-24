@@ -13,7 +13,8 @@
     "url": "git@github.com:actualbudget/actual.git"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "tools/*"
   ],
   "scripts": {
     "start": "npm run start:browser",

@@ -2,7 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "import", "jsx-a11y"],
   "jsPlugins": [
-    "./packages/eslint-plugin-actual/lib/index.js",
+    "./tools/eslint-plugin-actual/lib/index.js",
     "eslint-plugin-typescript-paths",
     "eslint-plugin-perfectionist"
   ],
@@ -393,7 +393,7 @@
       }
     },
     {
-      "files": ["packages/eslint-plugin-actual/lib/rules/__tests__/**/*"],
+      "files": ["tools/eslint-plugin-actual/lib/rules/__tests__/**/*"],
       "rules": {
         "actual/enforce-boundaries": "off"
       }

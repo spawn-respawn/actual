@@ -3,11 +3,11 @@ import { Either, Schema } from 'effect';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { TransactionReadSpec } from '#server/transaction-read-spec';
+import { TransactionReadSpec } from '#server/budget/transaction-read-spec';
 import {
   InvalidTransactionRead,
   readTransactions,
-} from '#server/transaction-reads';
+} from '#server/budget/transaction-reads';
 
 const decode = Schema.decodeUnknownEither(TransactionReadSpec, {
   onExcessProperty: 'error',

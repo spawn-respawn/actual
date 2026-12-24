@@ -5,7 +5,7 @@ import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
 import {
   readReconciliation,
   reconcileLedgerAccount,
-} from '#server/ledger-reconciliation';
+} from '#server/budget/ledger-reconciliation';
 
 export const POST: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;

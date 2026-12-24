@@ -1,8 +1,8 @@
 import astro from '@astrojs/cloudflare/entrypoints/server';
 
-import { runOperationalCleanup } from '#server/maintenance';
-import { catchUpSchedules } from '#server/schedule-post';
-import { SyncGroup } from '#server/sync-group';
+import { catchUpSchedules } from '#server/budget/schedule-post';
+import { runOperationalCleanup } from '#server/ops/maintenance';
+import { SyncGroup } from '#server/sync/sync-group';
 import type { Env } from '../src/index';
 
 export { SyncGroup };

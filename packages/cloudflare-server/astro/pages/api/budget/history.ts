@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 import { bindings } from '#astro/bindings';
 import { authorizeOwner, ownerConfigured } from '#astro/owner-session';
-import { readLedgerUndo, undoLedgerChange } from '#server/ledger-undo';
+import { readLedgerUndo, undoLedgerChange } from '#server/budget/ledger-undo';
 
 export const POST: APIRoute = async context => {
   const { DB, SINGLE_USER_TOKEN } = bindings;
