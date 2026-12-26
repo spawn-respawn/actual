@@ -44,7 +44,7 @@ function About() {
   const versionInfo = useSelector(state => state.app.versionInfo);
   const [notifyWhenUpdateIsAvailable, setNotifyWhenUpdateIsAvailablePref] =
     useGlobalPref('notifyWhenUpdateIsAvailable', () => {
-      void dispatch(getLatestAppVersion());
+      if (!isAstroBudget) void dispatch(getLatestAppVersion());
     });
   const dispatch = useDispatch();
 
@@ -73,21 +73,22 @@ function About() {
           <Trans>Server version: {{ version }}</Trans>
         </Text>
 
-        {notifyWhenUpdateIsAvailable && versionInfo?.isOutdated ? (
-          <Link
-            variant="external"
-            to="https://actualbudget.org/docs/releases"
-            linkColor="purple"
-          >
-            <Trans>New version available: {versionInfo.latestVersion}</Trans>
-          </Link>
-        ) : (
-          <Text style={{ color: theme.noticeText, fontWeight: 600 }}>
-            {notifyWhenUpdateIsAvailable ? (
-              <Trans>You're up to date!</Trans>
-            ) : null}
-          </Text>
-        )}
+        {!isAstroBudget &&
+          (notifyWhenUpdateIsAvailable && versionInfo?.isOutdated ? (
+            <Link
+              variant="external"
+              to="https://actualbudget.org/docs/releases"
+              linkColor="purple"
+            >
+              <Trans>New version available: {versionInfo.latestVersion}</Trans>
+            </Link>
+          ) : (
+            <Text style={{ color: theme.noticeText, fontWeight: 600 }}>
+              {notifyWhenUpdateIsAvailable ? (
+                <Trans>You're up to date!</Trans>
+              ) : null}
+            </Text>
+          ))}
         <Text>
           <Link
             variant="external"
@@ -98,20 +99,22 @@ function About() {
           </Link>
         </Text>
       </View>
-      <View>
-        <Text style={{ display: 'flex' }}>
-          <Checkbox
-            id="settings-notifyWhenUpdateIsAvailable"
-            checked={notifyWhenUpdateIsAvailable}
-            onChange={e =>
-              setNotifyWhenUpdateIsAvailablePref(e.currentTarget.checked)
-            }
-          />
-          <label htmlFor="settings-notifyWhenUpdateIsAvailable">
-            <Trans>Display a notification when updates are available</Trans>
-          </label>
-        </Text>
-      </View>
+      {!isAstroBudget && (
+        <View>
+          <Text style={{ display: 'flex' }}>
+            <Checkbox
+              id="settings-notifyWhenUpdateIsAvailable"
+              checked={notifyWhenUpdateIsAvailable}
+              onChange={e =>
+                setNotifyWhenUpdateIsAvailablePref(e.currentTarget.checked)
+              }
+            />
+            <label htmlFor="settings-notifyWhenUpdateIsAvailable">
+              <Trans>Display a notification when updates are available</Trans>
+            </label>
+          </Text>
+        </View>
+      )}
     </Setting>
   );
 }

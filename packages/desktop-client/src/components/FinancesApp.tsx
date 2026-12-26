@@ -159,7 +159,7 @@ export function FinancesApp() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (notifyWhenUpdateIsAvailable && versionInfo) {
+    if (!isAstroBudget && notifyWhenUpdateIsAvailable && versionInfo) {
       if (
         versionInfo.isOutdated &&
         lastUsedVersion !== versionInfo.latestVersion

@@ -274,7 +274,7 @@ export function App() {
                     <ErrorBoundary FallbackComponent={FatalError}>
                       <Modals />
                     </ErrorBoundary>
-                    <UpdateNotification />
+                    {!isAstroBudget && <UpdateNotification />}
                   </View>
                 </View>
               </DndProvider>

@@ -464,6 +464,12 @@ test('shows server settings and supports hosted command bar and navigation short
   await expect(page.getByTestId('settings')).toContainText(
     'Server version: v99.9.9',
   );
+  await expect(
+    page.getByText('Display a notification when updates are available'),
+  ).toHaveCount(0);
+  await expect(page.getByTestId('settings')).not.toContainText(
+    'New version available',
+  );
 
   await page.keyboard.press('ControlOrMeta+k');
   const commandBar = page.getByRole('combobox', { name: 'Command Bar' });
