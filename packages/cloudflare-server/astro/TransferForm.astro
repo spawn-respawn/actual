@@ -1,5 +1,5 @@
 ---
-import type { readLedgerTransfer } from '#server/budget/ledger-transfers';
+import type { readLedgerTransfer } from '#server/budget/transaction-reads';
 
 type Props = {
   transfer: NonNullable<Awaited<ReturnType<typeof readLedgerTransfer>>>;

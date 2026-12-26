@@ -6,6 +6,8 @@ import { expect, test } from '@playwright/test';
 
 import { AccountPage } from './page-models/account-page';
 import { BudgetPage } from './page-models/budget-page';
+import { ConfigurationPage } from './page-models/configuration-page';
+import { Navigation } from './page-models/navigation';
 
 const astroUrl = process.env.ACTUAL_ASTRO_SPA_TEST_URL;
 const token = 'development-token';
@@ -346,6 +348,41 @@ test('applies funding templates and end-of-month cleanup from the hosted month m
       .getByTestId('budget')
       .first(),
   ).toHaveText('0.00');
+});
+
+test('restores a hosted account in a fresh standard Actual client', async ({
+  page,
+  request,
+  browser,
+}, testInfo) => {
+  skipWithoutPreview();
+  const name = `Portable ${randomUUID().slice(0, 8)}`;
+  const account = await request.post('/api/budget/accounts', {
+    headers,
+    data: { name, balance: 12345, offBudget: false },
+  });
+  expect(account.status(), await account.text()).toBe(201);
+  await signIn(page, '/d1/settings');
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Actual ZIP' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  const file = testInfo.outputPath('budget.zip');
+  await download.saveAs(file);
+
+  const standard = await browser.newPage();
+  try {
+    await standard.goto(`http://localhost:${process.env.E2E_PORT || 3001}`);
+    const budget = await new ConfigurationPage(standard).importBudget(
+      'Actual',
+      file,
+    );
+    await budget.waitFor();
+    const restored = await new Navigation(standard).goToAccountPage(name);
+    await expect(restored.accountBalance).toHaveText('123.45');
+  } finally {
+    await standard.close();
+  }
 });
 
 test('starts the hosted tour, renames the budget, switches files, and exports a snapshot', async ({

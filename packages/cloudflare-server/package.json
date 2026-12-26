@@ -10,6 +10,7 @@
     "#server/*": "./src/*.ts"
   },
   "exports": {
+    "./budget-schema": "./src/budget/budget-schema.ts",
     "./account-queries": "./src/budget/account-queries.ts",
     "./budget-month-schema": "./src/budget/budget-month-schema.ts",
     "./replica-format": "./src/files/replica-format.ts",

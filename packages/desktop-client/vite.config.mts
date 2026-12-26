@@ -23,6 +23,8 @@ import type { Plugin, UserConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import type { InlineConfig } from 'vitest/config';
 
+import { actualExportSchema } from './scripts/astro-export-schema.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Compile every workspace package that ships React components. Workspace
 // imports resolve to their real paths under packages/<name>/src, so any
@@ -354,6 +356,23 @@ export default defineConfig(
           conditions: ['electron-renderer', 'module', 'browser', 'default'],
         }),
         tsconfigPaths: true,
+      },
+      worker: {
+        plugins: () => [
+          {
+            name: 'actual-export-schema',
+            resolveId(id) {
+              if (id === 'virtual:actual-export-schema?raw') {
+                return '\0virtual:actual-export-schema';
+              }
+            },
+            async load(id) {
+              if (id === '\0virtual:actual-export-schema') {
+                return `export default ${JSON.stringify(await actualExportSchema())}`;
+              }
+            },
+          },
+        ],
       },
       plugins: [
         // electron (desktop) builds do not support PWA

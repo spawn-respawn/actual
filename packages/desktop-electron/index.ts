@@ -605,7 +605,7 @@ ipcMain.handle(
 export type SaveFileDialogPayload = {
   title: SaveDialogOptions['title'];
   defaultPath?: SaveDialogOptions['defaultPath'];
-  fileContents: string | Buffer;
+  fileContents: string | Uint8Array;
 };
 
 ipcMain.handle(
@@ -618,11 +618,7 @@ ipcMain.handle(
 
     return new Promise<void>((resolve, reject) => {
       if (fileLocation) {
-        const contents =
-          typeof fileContents === 'string'
-            ? fileContents
-            : new Uint8Array(fileContents.buffer);
-        fs.writeFile(fileLocation.filePath, contents, error => {
+        fs.writeFile(fileLocation.filePath, fileContents, error => {
           return reject(error);
         });
       }

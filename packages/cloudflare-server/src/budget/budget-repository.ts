@@ -382,6 +382,8 @@ export class D1BudgetRepository {
   }
 
   async getSnapshot(): Promise<BudgetSnapshot> {
+    // A snapshot spans multiple reads. Never export a mixture of revisions.
+    const before = await this.getRevision();
     const [
       [accounts, categoryGroups, categories, payees, transactions, revision],
       records,
@@ -427,6 +429,13 @@ export class D1BudgetRepository {
       ),
       this.records.readAll(),
     ]);
+
+    if (
+      before !== (revision[0]?.revision ?? 0) ||
+      before !== (await this.getRevision())
+    ) {
+      throw new RevisionConflict({ message: 'Budget changed during export' });
+    }
 
     return {
       accounts: accounts.map(toAccountImport),

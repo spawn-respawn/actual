@@ -13,6 +13,26 @@ import { useMetadataPref } from '#hooks/useMetadataPref';
 
 import { Setting } from './UI';
 
+async function exportActualZip(budgetName: string) {
+  const worker = new Worker(
+    new URL('../../astro/astro-export.worker.ts', import.meta.url),
+    { type: 'module' },
+  );
+  try {
+    return await new Promise<Uint8Array>((resolve, reject) => {
+      worker.onerror = reject;
+      worker.onmessageerror = reject;
+      worker.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => {
+        if (data) resolve(data);
+        else reject(new Error('Could not create Actual archive'));
+      };
+      worker.postMessage(budgetName);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 export function ExportBudget() {
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
@@ -21,36 +41,45 @@ export function ExportBudget() {
   const [budgetName] = useMetadataPref('budgetName');
   const [encryptKeyId] = useMetadataPref('encryptKeyId');
 
-  async function onExport() {
+  async function onExport(portable = false) {
     setIsLoading(true);
     setError(null);
     setWarnings([]);
 
-    const response = await send('export-budget');
-
-    if ('error' in response && response.error) {
-      setError(response.error);
-      setIsLoading(false);
-      console.log('Export error code:', response.error);
-      return;
-    }
-
-    if (response.data) {
+    try {
+      const response = portable
+        ? { data: await exportActualZip(budgetName ?? 'Actual'), warnings: [] }
+        : await send('export-budget');
+      if (!response.data) {
+        setError('export-failed');
+        return;
+      }
       setWarnings(response.warnings ?? []);
-      void window.Actual.saveFile(
+      await window.Actual.saveFile(
         response.data,
-        `${format(new Date(), 'yyyy-MM-dd')}-${budgetName}.${isAstroBudget ? 'json' : 'zip'}`,
+        `${format(new Date(), 'yyyy-MM-dd')}-${budgetName}.${isAstroBudget && !portable ? 'json' : 'zip'}`,
         t('Export budget'),
       );
+    } catch {
+      setError('export-failed');
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }
 
   return (
     <Setting
       primaryAction={
         <>
-          <ButtonWithLoading onPress={onExport} isLoading={isLoading}>
+          {isAstroBudget && (
+            <ButtonWithLoading
+              onPress={() => onExport(true)}
+              isLoading={isLoading}
+            >
+              <Trans>Export Actual ZIP</Trans>
+            </ButtonWithLoading>
+          )}
+          <ButtonWithLoading onPress={() => onExport()} isLoading={isLoading}>
             <Trans>Export data</Trans>
           </ButtonWithLoading>
           {error && (
@@ -82,8 +111,9 @@ export function ExportBudget() {
       {isAstroBudget ? (
         <Text>
           <Trans>
-            <strong>Export</strong> a JSON snapshot of the hosted D1 budget for
-            verification or backup.
+            Choose Export Actual ZIP to import this budget into another Actual
+            instance, or Export data for a JSON snapshot. Neither file is
+            encrypted.
           </Trans>
         </Text>
       ) : (
