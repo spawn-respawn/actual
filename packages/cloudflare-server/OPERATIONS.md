@@ -276,9 +276,26 @@ command does not publish the frontend or configure that routing.
 
 ## Deploy the production frontend and same-origin API
 
-The Astro Worker hosts the built React SPA, the Astro ledger, and the hosted API
-under one origin. Build the browser bundle first, verify the production config,
-apply migrations, set the owner-token secret, and deploy:
+For an existing deployment, run `npm run deploy:production` from the repository
+root with Wrangler authenticated. The first run asks for the production HTTPS
+origin for the `/api/health` check and remembers it after success. Set
+`ACTUAL_PRODUCTION_URL` to override it or run non-interactively. The URL
+does not change which Worker or D1 database Wrangler deploys to.
+
+The command verifies configuration and migration checksums, builds the browser
+and Astro Worker, and runs Wrangler's dry run before touching D1. It backs up
+remote D1, applies pending migrations, publishes the Worker, and checks health.
+Backups and checksums are stored under `~/.actual/cloudflare/actual-budget/backups/`.
+These SQL files are unencrypted. Protect them and manage retention manually.
+A failed health check does not roll back the deployment.
+
+Use `npm run deploy:production -- --dry-run` to verify and build without
+accessing production D1 or publishing.
+
+For first-time setup, the Astro Worker hosts the built React SPA, the Astro
+ledger, and the hosted API under one origin. Build the browser bundle first,
+verify the production config, apply migrations, set the owner-token secret,
+and deploy:
 
 ```bash
 npm run build:browser

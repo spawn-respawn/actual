@@ -47,6 +47,7 @@
     "build:storybook": "npm run build:storybook --workspace=@actual-app/components",
     "deploy:docs": "npm run deploy --workspace=docs",
     "deploy:cloudflare": "npm run deploy --workspace=@actual-app/cloudflare-server",
+    "deploy:production": "node ./bin/deploy-production.mts",
     "generate:i18n": "npm run generate:i18n --workspace=@actual-app/web",
     "generate:release-notes": "node ./bin/release-note-generator.mts",
     "test": "lage test --continue",
